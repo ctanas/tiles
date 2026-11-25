@@ -64,6 +64,8 @@
 ;; - Optional archiving of the web pages notes link to, as WARC files
 ;;   next to the notes, with a built-in viewer for them.  Off by
 ;;   default; turn it on with (setq tiles-archive-urls t).
+;; - Attached files (PDFs, images...): kept in attach/, next to the notes,
+;;   listed below the note, never written into it (tiles-attach)
 ;;
 ;; Global keybindings (under C-c m):
 ;;   C-c m m   - Dashboard (tiles-show-notes)
@@ -96,6 +98,7 @@
 ;;   l         - New note (same as C-c m n)
 ;;   w         - Copy note to the kill ring (markup kept)
 ;;   W         - Copy note to the kill ring as plain text
+;;   a         - Attach a file to the note (tiles-attach)
 ;;   g         - Refresh
 ;;   G         - Rescan all notes from disk (tiles-rescan)
 ;;   q         - Quit
@@ -140,6 +143,7 @@
 ;;   tiles-list-rename - Rename keyword under cursor across all notes (R in keyword list)
 ;;   tiles-clear-cache - Force reload of all note data from disk
 ;;   tiles-rescan      - Re-read every note and rebuild the indices (G)
+;;   tiles-attach      - Attach a file to the note (a in the dashboard)
 ;;   tiles-warc-open   - Open a WARC web archive in the viewer
 ;;   tiles-warc-capture - Save a web page in a new WARC archive
 ;;   tiles-show-notes  - Open the dashboard (also C-c m m)
@@ -598,12 +602,13 @@ note, `tiles-directory'."
 
 (defun tiles--rename-note (filepath new-filepath)
   "Rename note FILEPATH to NEW-FILEPATH and evict the old path from the cache.
-Creates the directory of NEW-FILEPATH if needed.  The web archives of
-the note are renamed with it."
+Creates the directory of NEW-FILEPATH if needed.  The web archives and
+the attached files of the note are renamed with it."
   (make-directory (file-name-directory new-filepath) t)
   (rename-file filepath new-filepath)
   (tiles--evict-file filepath)
-  (tiles--archive-rename filepath new-filepath))
+  (tiles--archive-rename filepath new-filepath)
+  (tiles--attach-rename filepath new-filepath))
 
 (defun tiles--generate-timestamp ()
   "Generate a timestamp string for file naming."
@@ -619,8 +624,9 @@ Returned list is sorted newest first."
   (when (file-exists-p tiles-directory)
     (let ((files (directory-files-recursively
                   tiles-directory "^T[0-9]\\{14\\}\\.org$" nil
-                  ;; Do not even list the web archives: they hold no notes.
-                  (lambda (dir) (not (tiles--archive-path-p dir))))))
+                  ;; Do not even list the web archives and the attached
+                  ;; files: they hold no notes.
+                  (lambda (dir) (not (tiles--no-notes-path-p dir))))))
       (sort files (lambda (a b)
                     (string> (file-name-nondirectory a)
                              (file-name-nondirectory b)))))))
@@ -960,8 +966,9 @@ Replaces any watches installed by a previous call."
         (when (file-exists-p file)
           (tiles--parse-note-file file)
           (tiles--archive-note-later file)))
-       ;; A new folder may hold notes, but the web archives never do.
-       ((and file (file-directory-p file) (not (tiles--archive-path-p file)))
+       ;; A new folder may hold notes, but the web archives and the
+       ;; attached files never do.
+       ((and file (file-directory-p file) (not (tiles--no-notes-path-p file)))
         (setq tiles--index-complete nil)
         ;; It is not watched yet, so look at the notes it came with.
         (when tiles-archive-urls
@@ -1112,13 +1119,12 @@ Checks that the last non-empty line is a tag line preceded by a blank line."
   (string-prefix-p (file-name-as-directory (tiles--archive-directory))
                    (file-name-as-directory (expand-file-name path))))
 
-(defun tiles--note-archive-directory (note)
-  "Return the directory for the web archives of NOTE, or nil.
-It mirrors, inside `tiles--archive-directory', the folder where NOTE
-belongs (see `tiles--note-filepath'): warc/2026/09/ for a note of
-September 2026 when `tiles-year-subfolders' is \"%Y/%m\", even while
-the note is elsewhere, as when sync moves it.  Return nil if NOTE is
-not in `tiles-directory'."
+(defun tiles--note-mirror-directory (note base)
+  "Return the folder mirroring, inside BASE, the folder where NOTE belongs.
+That is the folder `tiles--note-filepath' gives, from the note's date
+when `tiles-year-subfolders' is set, not the one the note is in: a note
+moved by sync keeps its archives and attachments.  Return nil if NOTE
+is not in `tiles-directory'."
   (let* ((root (expand-file-name tiles-directory))
          (note (expand-file-name note))
          (relative (file-relative-name (file-name-directory note) root)))
@@ -1127,7 +1133,23 @@ not in `tiles-directory'."
       (let ((home (file-name-directory
                    (tiles--note-filepath (file-name-nondirectory note) note))))
         (file-name-as-directory
-         (expand-file-name (file-relative-name home root) (tiles--archive-directory)))))))
+         (expand-file-name (file-relative-name home root) base))))))
+
+(defun tiles--note-archive-directory (note)
+  "Return the directory for the web archives of NOTE, or nil.
+It mirrors, inside `tiles--archive-directory', the folder where NOTE
+belongs (see `tiles--note-mirror-directory'): warc/2026/09/ for a note
+of September 2026 when `tiles-year-subfolders' is \"%Y/%m\".  Return
+nil if NOTE is not in `tiles-directory'."
+  (tiles--note-mirror-directory note (tiles--archive-directory)))
+
+(defun tiles--no-notes-path-p (path)
+  "Return non-nil if PATH is in a folder where no note is ever kept.
+Those are the web archives (warc/) and the attached files (attach/):
+the note scan never looks in them, and new folders there are not new
+note folders.  An attached file named like a note is not a note."
+  (or (tiles--archive-path-p path)
+      (tiles--attach-path-p path)))
 
 (defun tiles--archive-suffix (n)
   "Return the letters added to the name of a note for its Nth web archive.
@@ -1420,9 +1442,130 @@ the wait again."
 
 (add-hook 'after-save-hook #'tiles--archive-after-save)
 
+;;; Attached files
+
+;; Files attached to a note (PDFs, images, anything) are kept in their
+;; own folder, attach/YYYY/MM/TYYYYMMDDHHMMSS/ when `tiles-year-subfolders'
+;; is "%Y/%m", mirroring the note folders as warc/ does.  The note file
+;; itself is never changed, so nothing about attachments reaches the
+;; previews, the search, the dynamic blocks or any export.  They are
+;; listed below the note (see the next section), follow it when its date
+;; changes, and are deleted with it.
+
+(defun tiles--attach-directory ()
+  "Return the directory holding the files attached to notes."
+  (expand-file-name "attach" tiles-directory))
+
+(defun tiles--attach-path-p (path)
+  "Return non-nil if PATH is `tiles--attach-directory' or inside it."
+  (string-prefix-p (file-name-as-directory (tiles--attach-directory))
+                   (file-name-as-directory (expand-file-name path))))
+
+(defun tiles--note-attach-directory (note)
+  "Return the folder of the files attached to NOTE, or nil.
+It is named after the note, inside the folder mirroring, in
+`tiles--attach-directory', the folder where NOTE belongs (see
+`tiles--note-mirror-directory').  Return nil if NOTE is not in
+`tiles-directory'."
+  (when-let* ((dir (tiles--note-mirror-directory note (tiles--attach-directory))))
+    (file-name-as-directory (expand-file-name (file-name-base note) dir))))
+
+(defun tiles--note-attachments (note)
+  "Return the files attached to NOTE, in name order.
+Hidden files, such as .DS_Store, and folders are not attachments."
+  (let ((dir (tiles--note-attach-directory note)))
+    (when (and dir (file-directory-p dir))
+      (seq-filter #'file-regular-p (directory-files dir t "\\`[^.]")))))
+
+(defun tiles--attach-free-name (dir name)
+  "Return the file in DIR for a file called NAME, under a name not taken.
+That is NAME, or NAME with -2, -3... before its extension."
+  (let ((base (file-name-sans-extension name))
+        (extension (file-name-extension name t))
+        (candidate name)
+        (n 1))
+    (while (file-exists-p (expand-file-name candidate dir))
+      (setq n (1+ n)
+            candidate (format "%s-%d%s" base n extension)))
+    (expand-file-name candidate dir)))
+
+(defun tiles--attach-target-note ()
+  "Return the note `tiles-attach' attaches to.
+That is the note visited in the current buffer, or in the dashboard,
+the note on the current line."
+  (let ((note (cond
+               ((derived-mode-p 'tiles-notes-view-mode)
+                (or (tiles--notes-current-file) (user-error "No note on this line")))
+               ((and buffer-file-name (tiles--tile-file-p buffer-file-name))
+                buffer-file-name)
+               (t (user-error "Not in a saved note or the TILES dashboard")))))
+    (unless (file-exists-p note)
+      (user-error "Save the note first"))
+    note))
+
+;;;###autoload
+(defun tiles-attach (file &optional note)
+  "Attach FILE to NOTE: copy it into the note's folder in attach/.
+NOTE is the note visited in the current buffer or, in the dashboard,
+the note on the current line.  FILE keeps its name, with -2, -3... added
+if the note has a file of that name already.  The note's files are
+listed below it; RET on one opens it.  Return the attached copy."
+  (interactive
+   (let ((note (tiles--attach-target-note)))
+     (list (read-file-name
+            (format "Attach to note %s: "
+                    (tiles--filename-to-timestamp (file-name-nondirectory note)))
+            nil nil t)
+           note)))
+  (let* ((note (expand-file-name (or note (tiles--attach-target-note))))
+         (file (expand-file-name file))
+         (dir (or (tiles--note-attach-directory note)
+                  (user-error "The note is not in `tiles-directory': %s" note))))
+    (unless (file-regular-p file)
+      (user-error "Only files can be attached: %s" file))
+    (make-directory dir t)
+    (let ((target (tiles--attach-free-name dir (file-name-nondirectory file))))
+      (copy-file file target nil t)
+      (when-let* ((buffer (get-file-buffer note)))
+        (with-current-buffer buffer
+          (tiles--archive-list-show)))
+      (message "Attached %s to note %s" (file-name-nondirectory target)
+               (tiles--filename-to-timestamp (file-name-nondirectory note)))
+      target)))
+
+(defun tiles--attach-rename (note new-note)
+  "Move the files attached to NOTE to the folder of NEW-NOTE, its new name."
+  (let ((old (tiles--note-attach-directory note))
+        (new (tiles--note-attach-directory new-note)))
+    (when (and old new (not (equal old new)) (file-directory-p old))
+      (if (file-exists-p new)
+          ;; Not expected, but nothing is overwritten: file by file.
+          (progn
+            (dolist (file (directory-files old t "\\`[^.]"))
+              (rename-file file (tiles--attach-free-name new (file-name-nondirectory file))))
+            (ignore-errors (delete-directory old t)))
+        (make-directory (file-name-directory (directory-file-name new)) t)
+        (rename-file (directory-file-name old) (directory-file-name new))))))
+
+(defun tiles--attach-delete (note)
+  "Delete the files attached to NOTE, with their folder.
+They go to the trash when `delete-by-moving-to-trash' is set."
+  (let ((dir (tiles--note-attach-directory note)))
+    (when (and dir (file-directory-p dir))
+      (delete-directory dir t t))))
+
+(defun tiles--attach-open (file)
+  "Open the attached FILE, as Org opens a file link to it.
+Images and text open in Emacs; PDFs and other files open in the
+application the system has for them (see `org-file-apps')."
+  (unless (file-exists-p file)
+    (user-error "No such file any more: %s" file))
+  (org-open-file file))
+
 ;;;; The list of web archives below a note
 
 ;; A note visited in a buffer shows the pages archived from its links
+;; (while `tiles-archive-urls' is on), then the files attached to it,
 ;; below its tag line.  The list is read-only text in the buffer, so
 ;; point can move onto it, but it is never written to the note's file:
 ;; `tiles--archive-list-annotate' leaves it out of every save and
@@ -1450,23 +1593,36 @@ the wait again."
   "Keymap of the list of web archives below a note.")
 
 (defun tiles--archive-list-text (note)
-  "Return the lines that list the web archives of NOTE, or nil if none.
-Each line is the address of an archived page."
-  (when-let* ((files (tiles--note-archives note)))
-    (mapconcat
-     (lambda (file)
-       (let ((url (car (ignore-errors (tiles-warc-archived-urls file)))))
-         (concat
-          (propertize (if url
-                          ;; Without http://, which Org would make into
-                          ;; links of its own.
-                          (replace-regexp-in-string "https?://" "" url)
-                        (file-name-nondirectory file))
-                      'tiles-archive file
-                      'help-echo (format "RET or mouse-1: open the archived page of %s"
-                                         (or url (file-name-nondirectory file))))
-          "\n")))
-     files "")))
+  "Return the lines listed below NOTE, or nil if there are none.
+They are the addresses of its archived pages, while `tiles-archive-urls'
+is on, then the names of the files attached to it."
+  (let ((archives (and tiles-archive-urls (tiles--note-archives note)))
+        (attachments (tiles--note-attachments note)))
+    (when (or archives attachments)
+      (concat
+       (mapconcat
+        (lambda (file)
+          (let ((url (car (ignore-errors (tiles-warc-archived-urls file)))))
+            (concat
+             (propertize (if url
+                             ;; Without http://, which Org would make into
+                             ;; links of its own.
+                             (replace-regexp-in-string "https?://" "" url)
+                           (file-name-nondirectory file))
+                         'tiles-archive file
+                         'help-echo (format "RET or mouse-1: open the archived page of %s"
+                                            (or url (file-name-nondirectory file))))
+             "\n")))
+        archives "")
+       (mapconcat
+        (lambda (file)
+          (concat
+           (propertize (file-name-nondirectory file)
+                       'tiles-attachment file
+                       'help-echo (format "RET or mouse-1: open the attached file %s"
+                                          (file-name-nondirectory file)))
+           "\n"))
+        attachments "")))))
 
 (defun tiles--archive-list-decorate (start end)
   "Give the list of web archives from START to END its face and keys.
@@ -1479,7 +1635,8 @@ when it fontifies it."
   (save-excursion
     (goto-char start)
     (while (< (point) end)
-      (when (get-text-property (point) 'tiles-archive)
+      (when (or (get-text-property (point) 'tiles-archive)
+                (get-text-property (point) 'tiles-attachment))
         (let ((line (make-overlay (point) (min end (line-beginning-position 2))))
               (address (make-overlay (point) (line-end-position))))
           (overlay-put line 'keymap tiles-archive-list-map)
@@ -1540,15 +1697,13 @@ changed on disk.  The change hooks still run, so Org keeps track."
     (setq tiles--archive-list nil)))
 
 (defun tiles--archive-list-show ()
-  "Show the web archives of the note in the current buffer below it.
-Replace the list shown already, if any.  Shows nothing if
-`tiles-archive-urls' is nil, the buffer does not visit a note in
-`tiles-directory', or the note has no archives."
-  (if (not (and tiles-archive-urls
-                buffer-file-name
+  "Show the web archives and attached files of the note below it.
+Replace the list shown already, if any.  Shows nothing if the buffer
+does not visit a note in `tiles-directory', or the note has nothing to
+list (archives are listed only while `tiles-archive-urls' is on)."
+  (if (not (and buffer-file-name
                 (tiles--tile-file-p buffer-file-name)
                 (tiles--note-archive-directory buffer-file-name)))
-      ;; A list shown before archiving was turned off goes away.
       (tiles--archive-list-remove)
     (save-excursion
       (tiles--archive-list-remove)
@@ -1642,17 +1797,20 @@ newsletter."
 (add-hook 'after-revert-hook #'tiles--archive-list-maybe-show)
 
 (defun tiles-open-archive (&optional event)
-  "Open the web archive listed on the current line below a note.
-The archived page is shown by `tiles-warc-open' in a read-only
-buffer; press q there to come back.  EVENT is the mouse event, when
-there is one."
+  "Open the web archive or attached file listed on this line below a note.
+An archived page is shown by `tiles-warc-open' in a read-only buffer;
+press q there to come back.  An attached file opens as `org-open-file'
+opens it: images in Emacs, PDFs in the system's viewer.  EVENT is the
+mouse event, when there is one."
   (interactive (list last-nonmenu-event))
   (when (mouse-event-p event)
     (posn-set-point (event-start event)))
-  (let ((file (get-text-property (point) 'tiles-archive)))
-    (unless file
-      (user-error "No web archive on this line"))
-    (tiles-warc-open file)))
+  (let ((archive (get-text-property (point) 'tiles-archive))
+        (attachment (get-text-property (point) 'tiles-attachment)))
+    (cond
+     (archive (tiles-warc-open archive))
+     (attachment (tiles--attach-open attachment))
+     (t (user-error "No web archive or attached file on this line")))))
 
 ;;; Tag-line fontification
 
@@ -2408,6 +2566,7 @@ Press RET to filter the dashboard by the selected keyword."
     (define-key map (kbd "u") #'tiles-notes-touch)
     (define-key map (kbd "w") #'tiles-notes-copy)
     (define-key map (kbd "W") #'tiles-notes-copy-stripped)
+    (define-key map (kbd "a") #'tiles-attach)
     (define-key map (kbd "+") #'tiles-notes-load-more)
     (define-key map (kbd "0") #'tiles-notes-stitch)
     (define-key map (kbd "l") #'tiles-new)
@@ -2988,8 +3147,13 @@ used to compute filesize."
                                        'tiles-filepath file
                                        'tiles-expanded t)
                            "\n")))
-    ;; Stats line
-    (let* ((stats (format "%d chars, %d words, %s" char-count word-count filesize))
+    ;; Stats line, with the number of attached files, if any
+    (let* ((attached (length (and filepath (tiles--note-attachments filepath))))
+           (stats (concat (format "%d chars, %d words, %s" char-count word-count filesize)
+                          (pcase attached
+                            (0 "")
+                            (1 ", 1 attached file")
+                            (n (format ", %d attached files" n)))))
            (padded-stats (concat indent stats (tiles--align-to tiles--line-target-width))))
       (setq result (concat result
                            (propertize padded-stats
@@ -3142,13 +3306,16 @@ Prompts for a new date in YYYY-MM-DD HH:MM or YYYY-MM-DD HH:MM:SS format."
           (tiles-show-notes))))))
 
 (defun tiles-notes-delete ()
-  "Delete the note on the current line after confirmation."
+  "Delete the note on the current line after confirmation.
+Its attached files are deleted with it (to the trash when
+`delete-by-moving-to-trash' is set); its web archives are kept."
   (interactive)
   (let ((filepath (tiles--notes-current-file)))
     (unless filepath
       (user-error "No note on this line"))
     (let* ((fname (file-name-nondirectory filepath))
            (note-data (tiles--parse-note-file filepath))
+           (attached (length (tiles--note-attachments filepath)))
            (preview (if note-data
                         (truncate-string-to-width
                          (string-trim
@@ -3158,7 +3325,11 @@ Prompts for a new date in YYYY-MM-DD HH:MM or YYYY-MM-DD HH:MM:SS format."
                               ""))
                          60)
                       "")))
-      (when (yes-or-no-p (format "Delete note %s (%s)? " fname preview))
+      (when (yes-or-no-p (format "Delete note %s (%s)%s? " fname preview
+                                 (pcase attached
+                                   (0 "")
+                                   (1 " and its attached file")
+                                   (n (format " and its %d attached files" n)))))
         ;; Close preview if showing this file
         (when (equal tiles--preview-file filepath)
           (let* ((buf (get-file-buffer filepath))
@@ -3167,6 +3338,7 @@ Prompts for a new date in YYYY-MM-DD HH:MM or YYYY-MM-DD HH:MM:SS format."
             (when buf (kill-buffer buf))
             (setq tiles--preview-file nil)))
         (delete-file filepath)
+        (tiles--attach-delete filepath)
         (tiles--evict-file filepath)
         (tiles-show-notes)))))
 

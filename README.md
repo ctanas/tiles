@@ -141,6 +141,7 @@ Dashboard keybindings:
 | `u`       | Touch (update timestamp to now)               |
 | `w`       | Copy note content to the kill ring (verbatim, markup preserved) |
 | `W`       | Copy note content to the kill ring as plain text (markup stripped) |
+| `a`       | Attach a file to the note (`tiles-attach`)    |
 | `D`       | Delete note (with confirmation)               |
 | `t`       | Filter displayed notes by tag                 |
 | `k`       | Filter displayed notes by keyword             |
@@ -387,6 +388,34 @@ An archive that holds a single page, as those of your notes do, opens on that pa
 **Options** (`M-x customize-group RET tiles-warc`): `tiles-warc-readable`, `tiles-warc-default-view`, `tiles-warc-record-types`, `tiles-warc-follow-live-links`, `tiles-warc-capture-directory`, `tiles-warc-capture-compress` (`.warc.gz`, the default, or plain `.warc` files, for link archiving too), `tiles-warc-capture-timeout` (seconds to wait for a server that stopped sending data, 30) and `tiles-warc-capture-user-agent`.
 
 Supported: plain and gzip-compressed WARC files (one gzip member per record, the usual way, or several records per member, or one stream for the whole file), chunked and gzip/deflate-encoded HTTP payloads, and truncated files as far as they can be read. Not supported: Zstandard-compressed `.warc.zst` files, the older ARC format, and Brotli-encoded payloads.
+
+### Attaching files
+
+A note can have files attached to it: PDFs, images, anything. `M-x tiles-attach` in a note's buffer, or `a` on a note in the dashboard, asks for a file and copies it into the note's own folder in `attach/`, next to your notes:
+
+```
+tiles/
+├── 2026/09/T20260924101500.org
+└── attach/2026/09/T20260924101500/
+    ├── launch-schedule.pdf
+    └── pad-39A.jpg
+```
+
+The `attach/` folder mirrors the note folders, as `warc/` does, with one folder per note, named after it. Files keep their names; one whose name the note already has gets `-2`, `-3`… added. You can also put files in a note's folder yourself (from Finder or Explorer): they are listed the next time the note is opened (or reverted, `M-x revert-buffer`).
+
+The note file itself is never changed: nothing about attachments shows in previews, searches, stitched views, dynamic blocks or exports. The files are listed below the note's tag line when you open it, after its archived pages if it has any, and whether archiving is on or not:
+
+```
+misc/luna
+
+www.nasa.gov/news-release/nasa-to-cover-progress-96-spacecraft-launch-docking
+launch-schedule.pdf
+pad-39A.jpg
+```
+
+`RET` (or a click) on a file opens it as an Org file link would: images and text in Emacs, PDFs and other files in the application your system has for them (see `org-file-apps`). In the dashboard, `TAB` shows how many files a note has on its stats line.
+
+Attachments follow their note: when its date changes (`u`, `d`, `M-x tiles-touch`), its folder is renamed and moved with it. Deleting a note (`D`) deletes its attached files too, so that no file is left without its note; the confirmation says how many there are, and they go to the trash when `delete-by-moving-to-trash` is set.
 
 ### Org dynamic blocks
 
