@@ -3759,7 +3759,9 @@ When :link-from-btag is non-nil, the anchor href is resolved as follows:
 ;; archiving (`tiles-archive-urls') and the archive list below a note.
 ;; This was warcel, a separate package, until it was folded into TILES:
 ;; `tiles-warc-' is its prefix, and the User-Agent and warcinfo records
-;; it writes still say warcel, as tilesnet's do.
+;; it writes still say warcel.  tilesnet2, the web dashboard for the same
+;; notes, writes the same records under its own name, so that each reads
+;; the other's archives.
 ;;
 ;; `tiles-warc-open' lists the records of an archive and shows archived
 ;; pages either as Org documents or rendered by EWW.  Scripts, styles,
