@@ -127,6 +127,24 @@ TEXT is its content, by default a paragraph and the tag misc."
       (should (equal (with-temp-buffer (insert-file-contents note) (buffer-string))
                      "Edited. A paragraph about *Falcon-9*.\n\nmisc\n")))))
 
+(ert-deftest tiles-test-archive-list-prefixes ()
+  "Archived pages are listed after \"URL: \", attached files after \"FILE: \"."
+  (tiles-test-with-notes
+    (let* ((note (tiles-test-note "T20260924101500"))
+           (archive (expand-file-name "T20260924101500a.warc.gz"
+                                      (tiles--note-archive-directory note)))
+           (tiles-archive-urls t))
+      (tiles-attach (tiles-test-outside-file "scan.pdf" "%PDF") note)
+      (cl-letf (((symbol-function 'tiles--note-archives) (lambda (_) (list archive)))
+                ((symbol-function 'tiles-warc-archived-urls)
+                 (lambda (_) '("https://www.nasa.gov/news-release/launch"))))
+        (let ((text (tiles--archive-list-text note)))
+          (should (equal text "URL: www.nasa.gov/news-release/launch\nFILE: scan.pdf\n"))
+          ;; RET works on the whole line, the prefix included.
+          (should (equal (get-text-property 0 'tiles-archive text) archive))
+          (should (get-text-property (- (length text) 3) 'tiles-attachment text))
+          (should (get-text-property (string-search "FILE" text) 'tiles-attachment text)))))))
+
 (ert-deftest tiles-test-attach-open ()
   "RET on an attached file opens it with `org-open-file'."
   (tiles-test-with-notes

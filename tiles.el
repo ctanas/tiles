@@ -1594,8 +1594,9 @@ application the system has for them (see `org-file-apps')."
 
 (defun tiles--archive-list-text (note)
   "Return the lines listed below NOTE, or nil if there are none.
-They are the addresses of its archived pages, while `tiles-archive-urls'
-is on, then the names of the files attached to it."
+They are the addresses of its archived pages, after \"URL: \", while
+`tiles-archive-urls' is on, then the names of the files attached to it,
+after \"FILE: \"."
   (let ((archives (and tiles-archive-urls (tiles--note-archives note)))
         (attachments (tiles--note-attachments note)))
     (when (or archives attachments)
@@ -1604,11 +1605,12 @@ is on, then the names of the files attached to it."
         (lambda (file)
           (let ((url (car (ignore-errors (tiles-warc-archived-urls file)))))
             (concat
-             (propertize (if url
-                             ;; Without http://, which Org would make into
-                             ;; links of its own.
-                             (replace-regexp-in-string "https?://" "" url)
-                           (file-name-nondirectory file))
+             (propertize (concat "URL: "
+                                 (if url
+                                     ;; Without http://, which Org would make
+                                     ;; into links of its own.
+                                     (replace-regexp-in-string "https?://" "" url)
+                                   (file-name-nondirectory file)))
                          'tiles-archive file
                          'help-echo (format "RET or mouse-1: open the archived page of %s"
                                             (or url (file-name-nondirectory file))))
@@ -1617,7 +1619,7 @@ is on, then the names of the files attached to it."
        (mapconcat
         (lambda (file)
           (concat
-           (propertize (file-name-nondirectory file)
+           (propertize (concat "FILE: " (file-name-nondirectory file))
                        'tiles-attachment file
                        'help-echo (format "RET or mouse-1: open the attached file %s"
                                           (file-name-nondirectory file)))

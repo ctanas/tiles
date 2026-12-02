@@ -340,8 +340,8 @@ When you open a note that has archives, they are listed below its tag line:
 ```
 misc/luna
 
-www.nasa.gov/news-release/nasa-to-cover-progress-96-spacecraft-launch-docking
-arstechnica.com/space/2026/09/europe-will-go-it-alone-on-venus-mission
+URL: www.nasa.gov/news-release/nasa-to-cover-progress-96-spacecraft-launch-docking
+URL: arstechnica.com/space/2026/09/europe-will-go-it-alone-on-venus-mission
 ```
 
 Each address stays on one line: a longer one is cut to the width of the window, ending in `…` (hover over it to see it whole). Move to a line and press `RET` (or click it) to see the archived page, in a read-only buffer: only its title and text, without the menus, headers, footers and sidebars around them (`R` switches to the whole page and back); `q` closes it and brings the note back. The list cannot be edited, is never saved into the note, and is updated when a new archive is made. Nothing about archives ends up in exports: dynamic blocks read the note files, and an Org export of a note's buffer leaves the list out.
@@ -408,9 +408,9 @@ The note file itself is never changed: nothing about attachments shows in previe
 ```
 misc/luna
 
-www.nasa.gov/news-release/nasa-to-cover-progress-96-spacecraft-launch-docking
-launch-schedule.pdf
-pad-39A.jpg
+URL: www.nasa.gov/news-release/nasa-to-cover-progress-96-spacecraft-launch-docking
+FILE: launch-schedule.pdf
+FILE: pad-39A.jpg
 ```
 
 `RET` (or a click) on a file opens it as an Org file link would: images and text in Emacs, PDFs and other files in the application your system has for them (see `org-file-apps`). In the dashboard, `TAB` shows how many files a note has on its stats line.
