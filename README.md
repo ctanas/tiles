@@ -321,7 +321,7 @@ tiles/
     └── T20260924101500b.warc.gz
 ```
 
-The `warc/` folder mirrors the note folders, and each archive is named after its note with a letter added (`a`, `b`, … `z`, then `aa`, `ab`, …), in the order the links appear. When you add a link to a note later, only the new link is downloaded. Notes changed outside Emacs, for example on another device and brought over by sync, are checked for new links too, a minute after the change; this uses the file watches of `tiles-watch-files`, which start once you open the dashboard or search in a session. Pages that could not be downloaded, or that the server answered with an error, are tried again the next time the note is saved. When a note's date changes (`u`, `d`, `M-x tiles-touch`), its archives are renamed with it; deleting a note keeps its archives.
+The `warc/` folder mirrors the note folders, and each archive is named after its note with a letter added (`a`, `b`, … `z`, then `aa`, `ab`, …), in the order the links appear. When you add a link to a note later, only the new link is downloaded. Notes changed outside Emacs, for example on another device and brought over by sync, are checked for new links too, a minute after the change; this uses the file watches of `tiles-watch-files`, which start a few seconds after Emacs starts (see `tiles-preload`), or, with `tiles-preload` set to `nil`, once you open the dashboard or search in a session. Pages that could not be downloaded, or that the server answered with an error, are tried again the next time the note is saved. When a note's date changes (`u`, `d`, `M-x tiles-touch`), its archives are renamed with it; deleting a note keeps its archives.
 
 Only links to web pages count: local links such as `[[/r/rachete]]` are left alone, and so are links to the hosts in `tiles-archive-exclude-hosts` and their subdomains, e.g. `(setq tiles-archive-exclude-hosts '("example.com"))`. Links in `&&` private paragraphs are archived too.
 
@@ -459,7 +459,9 @@ With `(setq tiles-dblock-html-anchor t)`, `tiles-files` puts an HTML anchor befo
 
 ## Performance
 
-TILES uses an in-memory cache that stores parsed note data keyed by filepath. Files are only re-read from disk when their modification time changes. The cache is persisted to `tiles-cache-file` (default: `~/.emacs.d/tiles-cache.el`) between sessions, so warmup is a one-time cost; entries are still revalidated against file mtime on access, so a stale cache file is always safe. Set `tiles-cache-file` to `nil` to disable persistence.
+TILES uses an in-memory cache that stores parsed note data keyed by filepath. Files are only re-read from disk when their modification time changes. The cache is persisted to `tiles-cache-file` (default: `~/.emacs.d/tiles-cache.el`) between sessions, so warmup is a one-time cost; entries are still revalidated against file mtime on access, so a stale cache file is always safe. It is loaded before the first note is read, and saved when Emacs exits and after half a minute of idle time once something changed, so a crash loses little; it is written whole under a temporary name and then renamed, so the file is never left half-written. Set `tiles-cache-file` to `nil` to disable persistence.
+
+A few seconds after Emacs starts (`tiles-preload`, default 5 seconds of idle time), TILES reads the notes in the background: it loads the saved cache, reads the notes that are new or changed since, builds the indices, starts the file watches, and prepares the words that similar notes (`m`) compare. It works in slices of about 50 ms, only while Emacs is idle, and stops as soon as you type, so the first dashboard, search or tag list of a session finds everything ready. For a few thousand notes it is about a second of work, spread over idle moments, and the prepared words take a few MB of memory. Set `tiles-preload` to `nil` to read the notes only when a command first needs them.
 
 A reverse index (tag → files, keyword → files) is populated alongside the parsed-note cache, so tag/keyword search, dashboard filtering, and the tag/keyword lists run in O(matching files) rather than O(all files).
 
@@ -489,6 +491,7 @@ All settings are available via `M-x customize-group RET tiles`.
 | `tiles-year-subfolders`| Subfolder for new notes: `t` = `YYYY/`, or a format like `"%Y/%m"` | `nil` |
 | `tiles-cache-file`     | Path for the persistent cache (`nil` to disable) | `~/.emacs.d/tiles-cache.el` |
 | `tiles-watch-files`    | Watch `tiles-directory` via `file-notify` | `t`                 |
+| `tiles-preload`        | Idle seconds after startup before the notes are read in the background (`nil` = never) | `5` |
 | `tiles-tag-mode`       | Controls tag behavior (see below)        | `'unrestricted`      |
 | `tiles-similar-count`  | Number of notes shown by `tiles-show-similar` | `5`              |
 | `tiles-similar-keyword-weight` | TF-IDF boost for shared bold keywords | `3.0`              |

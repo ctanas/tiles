@@ -331,6 +331,20 @@ or git pull) and invalidate its caches automatically."
   :type 'boolean
   :group 'tiles)
 
+(defcustom tiles-preload 5
+  "Seconds of idle time after startup before TILES reads the notes.
+TILES then loads `tiles-cache-file', reads the notes it lacks or that
+changed, builds the tag and keyword indices, starts the file watches of
+`tiles-watch-files', and prepares the words that `tiles-show-similar'
+compares.  It works a little at a time, only while Emacs is idle, and
+stops whenever you type, so the first dashboard, search or list of a
+session finds everything ready.  With `tiles-archive-urls' on, the
+watches also archive the links of notes changed outside Emacs from then
+on.  Set to nil to read the notes only when a command first needs them."
+  :type '(choice (const :tag "Never" nil)
+                 (number :tag "Idle seconds"))
+  :group 'tiles)
+
 (defcustom tiles-tag-mode 'unrestricted
   "Controls how tags are handled in TILES.
 
@@ -443,6 +457,33 @@ Used to remove a file cleanly from `tiles--tag-index' and
 
 (defvar tiles--index-complete nil
   "Non-nil when the reverse index is known to cover every on-disk note.")
+
+(defvar tiles--cache-dirty nil
+  "Non-nil when `tiles--cache' has changed since it was last saved.")
+
+(defvar tiles--cache-save-timer nil
+  "Idle timer that saves `tiles--cache' after a change, or nil.")
+
+(defvar tiles--cache-save-delay 30
+  "Seconds of idle time after a change before `tiles--cache' is saved.")
+
+(defvar tiles--preload-timer nil
+  "Timer for the next step of the background preload, or nil.")
+
+(defvar tiles--preload-phase nil
+  "What the background preload is doing, or nil when it is not running.
+`parse' while it reads the notes, `tokens' while it prepares the words
+compared by `tiles-show-similar'.")
+
+(defvar tiles--preload-files nil
+  "Notes the current phase of the background preload has yet to do.")
+
+(defvar tiles--preload-slice 0.05
+  "Seconds of work in one step of the background preload.")
+
+(defvar tiles--preload-stats nil
+  "Statistics of the background preload, for `tiles-debug'.
+A list (START-TIME WORK-SECONDS . STEPS).")
 
 (defvar tiles--file-watches nil
   "Alist of (DIR . DESCRIPTOR) for active `file-notify' watches.")
@@ -635,6 +676,9 @@ Returned list is sorted newest first."
   "Parse a TILES note file at FILEPATH.
 Returns a plist with :content, :tags, and :keywords.
 Results are cached and only re-parsed when the file's mtime changes."
+  ;; The saved cache comes first, also when only the dashboard reads
+  ;; notes: what is in memory is what gets saved.
+  (tiles--load-disk-cache-once)
   (when (file-exists-p filepath)
     (let* ((mtime (file-attribute-modification-time (file-attributes filepath)))
            (cached (gethash filepath tiles--cache)))
@@ -649,6 +693,7 @@ Results are cached and only re-parsed when the file's mtime changes."
           (let ((result (tiles--parse-note-file-uncached filepath)))
             (puthash filepath (cons mtime result) tiles--cache)
             (tiles--index-record filepath result)
+            (tiles--cache-changed)
             result))))))
 
 (defun tiles--parse-note-file-uncached (filepath)
@@ -689,7 +734,8 @@ Everything before it (minus the trailing blank separator) is content."
   (clrhash tiles--keyword-index)
   (clrhash tiles--file-index-record)
   (clrhash tiles--content-token-cache)
-  (setq tiles--index-complete nil))
+  (setq tiles--index-complete nil)
+  (tiles--preload-cancel))
 
 (defun tiles-clear-cache ()
   "Clear the tiles note cache and reverse index.
@@ -753,48 +799,96 @@ Emacs.  Refreshes the dashboard when called from it."
 (defun tiles--evict-file (filepath)
   "Remove FILEPATH from cache and reverse indices entirely."
   (tiles--index-forget filepath)
-  (remhash filepath tiles--cache))
+  (when (gethash filepath tiles--cache)
+    (remhash filepath tiles--cache)
+    (tiles--cache-changed)))
+
+(defun tiles--run-when-idle (secs function)
+  "Call FUNCTION once Emacs has been idle for SECS seconds; return the timer.
+When Emacs is already idle, as in a timer, SECS count from now: a plain
+idle timer for less than the time Emacs has been idle would run at once."
+  (run-with-idle-timer (let ((idle (current-idle-time)))
+                         (if idle (time-add idle secs) secs))
+                       nil function))
+
+(defun tiles--cache-changed ()
+  "Note that `tiles--cache' changed, and save it after a pause in use.
+The cache is also saved when Emacs exits, but a crash would lose it."
+  (setq tiles--cache-dirty t)
+  (when (and tiles-cache-file
+             (not noninteractive)
+             (not tiles--cache-save-timer))
+    (setq tiles--cache-save-timer
+          (tiles--run-when-idle tiles--cache-save-delay
+                                #'tiles--save-disk-cache))))
 
 (defun tiles--load-disk-cache-once ()
   "Load the persistent cache from `tiles-cache-file' on the first call.
-Subsequent calls are no-ops.  Entries are revalidated by mtime when first
-accessed, so a stale file is always safe."
+Subsequent calls are no-ops.  Notes already in memory are kept, and
+those whose files are gone are dropped.  Entries are revalidated by
+mtime when first accessed, so a stale file is always safe."
   (unless tiles--cache-loaded
     (setq tiles--cache-loaded t)
     (when (and tiles-cache-file (file-exists-p tiles-cache-file))
       (condition-case err
           (let* ((data (with-temp-buffer
+                         ;; The coding cookie of the first line decodes it.
                          (insert-file-contents tiles-cache-file)
                          (read (current-buffer))))
                  (version (plist-get data :version))
                  (entries (plist-get data :entries)))
-            (when (eq version 1)
+            (if (not (eq version 1))
+                (tiles--cache-changed)
               (dolist (entry entries)
                 (let* ((file (car entry))
                        (mtime-and-parsed (cdr entry)))
-                  (when (and (stringp file) (file-exists-p file))
+                  (cond
+                   ((not (and (stringp file) (file-exists-p file)))
+                    (tiles--cache-changed))
+                   ((not (gethash file tiles--cache))
                     (puthash file mtime-and-parsed tiles--cache)
-                    (tiles--index-record file (cdr mtime-and-parsed)))))))
+                    (tiles--index-record file (cdr mtime-and-parsed))))))))
         (error
          (message "Tiles: failed to load cache from %s: %s"
                   tiles-cache-file (error-message-string err)))))))
 
 (defun tiles--save-disk-cache ()
-  "Persist `tiles--cache' to `tiles-cache-file' if enabled."
+  "Persist `tiles--cache' to `tiles-cache-file' if it changed.
+Only once the saved cache has been loaded this session: before that,
+memory may hold a few notes (a dashboard page), and writing them would
+lose the others.  The file is written whole under a temporary name and
+then renamed, so a crash or another Emacs never leaves half of it."
+  (when tiles--cache-save-timer
+    (cancel-timer tiles--cache-save-timer)
+    (setq tiles--cache-save-timer nil))
   (when (and tiles-cache-file
+             tiles--cache-loaded
+             tiles--cache-dirty
              (> (hash-table-count tiles--cache) 0))
-    (condition-case err
-        (let (entries)
-          (maphash (lambda (file v) (push (cons file v) entries))
-                   tiles--cache)
-          (let ((dir (file-name-directory tiles-cache-file)))
-            (when dir (make-directory dir t)))
-          (with-temp-file tiles-cache-file
-            (let ((print-level nil) (print-length nil))
-              (prin1 (list :version 1 :entries entries) (current-buffer)))))
-      (error
-       (message "Tiles: failed to save cache to %s: %s"
-                tiles-cache-file (error-message-string err))))))
+    (let ((file (expand-file-name tiles-cache-file))
+          tmp)
+      (condition-case err
+          (let (entries)
+            (maphash (lambda (file v) (push (cons file v) entries))
+                     tiles--cache)
+            (make-directory (file-name-directory file) t)
+            (setq tmp (make-temp-file (concat file ".")))
+            (with-temp-buffer
+              ;; utf-8-emacs writes any character, and a coding system
+              ;; given here is never asked for (`prin1' escapes raw bytes).
+              (insert ";; -*- coding: utf-8-emacs-unix -*-\n")
+              (let ((print-level nil) (print-length nil) (print-circle nil))
+                (prin1 (list :version 1 :entries entries) (current-buffer)))
+              (let ((coding-system-for-write 'utf-8-emacs-unix))
+                (write-region nil nil tmp nil 'silent)))
+            (rename-file tmp file t)
+            (setq tmp nil
+                  tiles--cache-dirty nil))
+        (error
+         (message "Tiles: failed to save cache to %s: %s"
+                  tiles-cache-file (error-message-string err))))
+      (when tmp
+        (ignore-errors (delete-file tmp))))))
 
 (defun tiles--ensure-index ()
   "Ensure the reverse index covers all current on-disk notes.
@@ -802,21 +896,27 @@ Loads the persistent cache, parses any uncached files, evicts entries
 whose files have disappeared, and installs `file-notify' watches."
   (tiles--load-disk-cache-once)
   (unless tiles--index-complete
-    (let ((files (tiles--get-all-tile-files))
-          (current (make-hash-table :test 'equal)))
+    (let ((files (tiles--get-all-tile-files)))
       (dolist (file files)
-        (puthash file t current)
         (tiles--parse-note-file file))
-      (let (stale)
-        (maphash (lambda (file _)
-                   (unless (gethash file current)
-                     (push file stale)))
-                 tiles--cache)
-        (dolist (file stale)
-          (tiles--evict-file file)))
-      (setq tiles--index-complete t)
-      (when tiles-watch-files
-        (tiles--start-file-watch)))))
+      (tiles--index-finish files))))
+
+(defun tiles--index-finish (files)
+  "Mark the index complete, FILES being every note on disk, all parsed.
+Evicts the cached notes not in FILES and installs the file watches."
+  (let ((current (make-hash-table :test 'equal :size (length files)))
+        stale)
+    (dolist (file files)
+      (puthash file t current))
+    (maphash (lambda (file _)
+               (unless (gethash file current)
+                 (push file stale)))
+             tiles--cache)
+    (dolist (file stale)
+      (tiles--evict-file file))
+    (setq tiles--index-complete t)
+    (when tiles-watch-files
+      (tiles--start-file-watch))))
 
 (defun tiles--files-with-tag-substring (qtag)
   "Return files whose tags contain QTAG as a substring."
@@ -976,6 +1076,97 @@ Replaces any watches installed by a previous call."
             (tiles--archive-note-later note)))))))))
 
 (add-hook 'kill-emacs-hook #'tiles--save-disk-cache)
+
+;;; Background preload (`tiles-preload')
+
+(defun tiles--preload-schedule ()
+  "Start the background preload after `tiles-preload' idle seconds.
+Not in batch mode, where idle timers never run."
+  (tiles--preload-cancel)
+  (when (and tiles-preload (not noninteractive))
+    (setq tiles--preload-timer
+          (tiles--run-when-idle tiles-preload #'tiles--preload-start))))
+
+(defun tiles--preload-cancel ()
+  "Stop the background preload."
+  (when tiles--preload-timer
+    (cancel-timer tiles--preload-timer))
+  (setq tiles--preload-timer nil
+        tiles--preload-phase nil
+        tiles--preload-files nil))
+
+(defun tiles--preload-start ()
+  "Begin the background preload: load the saved cache, list the notes."
+  (setq tiles--preload-timer nil)
+  (when (and tiles-preload (file-directory-p tiles-directory))
+    (setq tiles--preload-stats (cons (float-time) (cons 0.0 0)))
+    (let ((t0 (float-time)))
+      (tiles--load-disk-cache-once)
+      (setq tiles--preload-phase 'parse
+            tiles--preload-files (unless tiles--index-complete
+                                   (tiles--get-all-tile-files)))
+      (setcar (cdr tiles--preload-stats) (- (float-time) t0)))
+    ;; Loading the cache was a step of its own.
+    (setq tiles--preload-timer
+          (tiles--run-when-idle 0.01 #'tiles--preload-step))))
+
+(defun tiles--preload-step ()
+  "Do one slice of the background preload, then schedule the next.
+A slice lasts `tiles--preload-slice' seconds, or until input arrives.
+Phase `parse' reads the notes, then completes the index (the watches
+included); phase `tokens' prepares the words of each note for
+`tiles-show-similar'.  The next slice follows at once while Emacs stays
+idle; once the user types, it waits for as much idle time as Emacs had
+had when it stopped."
+  (setq tiles--preload-timer nil)
+  (let* ((t0 (float-time))
+         (deadline (+ t0 tiles--preload-slice)))
+    ;; At least one note per step, so that it always moves on.
+    (while (progn (tiles--preload-advance)
+                  (and tiles--preload-phase
+                       (< (float-time) deadline)
+                       (not (input-pending-p)))))
+    (when tiles--preload-stats
+      (setcar (cdr tiles--preload-stats)
+              (+ (cadr tiles--preload-stats) (- (float-time) t0)))
+      (setcdr (cdr tiles--preload-stats) (1+ (cddr tiles--preload-stats)))))
+  (cond
+   (tiles--preload-phase
+    (setq tiles--preload-timer
+          (tiles--run-when-idle 0.01 #'tiles--preload-step)))
+   ((and tiles-debug tiles--preload-stats)
+    (message "[TILES debug] preload: %d notes, %.1fms of work in %d steps over %.1fs"
+             (hash-table-count tiles--cache)
+             (* 1000 (cadr tiles--preload-stats))
+             (cddr tiles--preload-stats)
+             (- (float-time) (car tiles--preload-stats))))))
+
+(defun tiles--preload-advance ()
+  "Do the next unit of work of the background preload: one note."
+  (pcase tiles--preload-phase
+    ('parse
+     (if (and tiles--preload-files (not tiles--index-complete))
+         (tiles--parse-note-file (pop tiles--preload-files))
+       (tiles--preload-finish-index)
+       (setq tiles--preload-phase 'tokens
+             tiles--preload-files (hash-table-keys tiles--file-index-record))))
+    ('tokens
+     (if tiles--preload-files
+         (let ((file (pop tiles--preload-files)))
+           (when (file-exists-p file)
+             (tiles--file-content-tokens file)))
+       (setq tiles--preload-phase nil)))))
+
+(defun tiles--preload-finish-index ()
+  "Complete the index once the background preload has read the notes.
+Lists the notes again, for those that came while it worked, which are
+the only ones read here."
+  (unless tiles--index-complete
+    (let ((files (tiles--get-all-tile-files)))
+      (dolist (file files)
+        (unless (gethash file tiles--cache)
+          (tiles--parse-note-file file)))
+      (tiles--index-finish files))))
 
 (defun tiles--private-paragraph-p (paragraph)
   "Return non-nil if PARAGRAPH start with &&."
@@ -7560,6 +7751,13 @@ plain (setq tiles-archive-urls t) is enough to turn archiving on."
 ;; Also when it was set before TILES was loaded.
 (when tiles-archive-urls
   (tiles--warc-setup t))
+
+;; Read the notes in the background once Emacs is idle (`tiles-preload'),
+;; after the init file when TILES is loaded from it, so that settings
+;; made after loading TILES apply.
+(if after-init-time
+    (tiles--preload-schedule)
+  (add-hook 'after-init-hook #'tiles--preload-schedule))
 
 ;;; Keybindings
 
