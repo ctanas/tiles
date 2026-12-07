@@ -1,7 +1,7 @@
 ;;; tiles.el --- Tagged Instant Lightweight Emacs Snippets -*- lexical-binding: t; -*-
 
 ;; Author: Claudiu Tănăselia <https://www.tanaselia.ro>
-;; Version: 0.6
+;; Version: 0.7
 ;; Package-Requires: ((emacs "29.1"))
 ;; Keywords: files, text, convenience
 ;; URL: https://github.com/ctanas/tiles
@@ -59,6 +59,8 @@
 ;; - Tag-line fontification: tag line shown in red when editing notes
 ;; - Unicode box-drawing dashboard separators (tiles-fancy-separators)
 ;; - In-memory cache with mtime invalidation for fast repeated access
+;; - Persistent cache, and the notes read in the background a few
+;;   seconds after startup (tiles-preload)
 ;; - Subfolders for new notes (tiles-year-subfolders), e.g. YYYY/MM/
 ;; - Org dynamic blocks for embedding note lists/contents in org files
 ;; - Optional archiving of the web pages notes link to, as WARC files
@@ -175,6 +177,22 @@
 ;;
 ;; Changelog:
 ;;
+;;   0.7   - Attached files: tiles-attach (a in the dashboard) copies a
+;;           file into the note's own folder in attach/, next to the
+;;           notes; the files are listed below the note's tag line, open
+;;           with RET, follow the note when its date changes and are
+;;           deleted with it.  The note file is never changed.
+;;           tiles-attach-doi adds a DOI's reference (APA, from doi.org)
+;;           as a private && paragraph under a doi: line.  With archiving
+;;           on, tiles-attach-url archives a page with a note without
+;;           linking to it, and tiles-archive-links retries a note's
+;;           missing links without editing it.  The lines listed below a
+;;           note say what they are (URL:, FILE:).  tiles-preload
+;;           (default 5): the notes are read in the background a few idle
+;;           seconds after startup, in slices that stop when you type.
+;;           Fix: the saved cache no longer loses most of its notes after
+;;           a session that only opened the dashboard; it is saved after
+;;           30 s of idle time as well as on exit, written atomically.
 ;;   0.6   - Optional archiving of linked web pages: with
 ;;           (setq tiles-archive-urls t), saving a note downloads the
 ;;           pages it links to into WARC files in warc/ next to the
@@ -254,7 +272,7 @@
 (declare-function file-notify-add-watch "filenotify" (file flags callback))
 (declare-function file-notify-rm-watch "filenotify" (descriptor))
 
-(defconst tiles-version "0.6"
+(defconst tiles-version "0.7"
   "Current version of TILES.")
 
 ;;; Customization
