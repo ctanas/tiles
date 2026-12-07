@@ -245,7 +245,7 @@ For faster capture, `C-c m q` prompts for content and tags directly in the minib
 
 Any paragraph in a note that starts with `&&` is treated as private. Private paragraphs are hidden from dashboard previews, stitched views, search panels, and dynamic blocks. They are only visible in two places: when expanding a note with `TAB` in the dashboard, and when editing the file directly.
 
-This is useful for keeping personal annotations, reminders, or context that you don't want surfacing in exports or shared views.
+This is useful for keeping personal annotations, reminders, or context that you don't want surfacing in exports or shared views. `M-x tiles-attach-doi` adds a DOI's reference to a note this way (see [Adding a reference from a DOI](#adding-a-reference-from-a-doi)).
 
 ```
 The Mars Sample Return (*MSR*) mission involved
@@ -321,7 +321,7 @@ tiles/
     └── T20260924101500b.warc.gz
 ```
 
-The `warc/` folder mirrors the note folders, and each archive is named after its note with a letter added (`a`, `b`, … `z`, then `aa`, `ab`, …), in the order the links appear. When you add a link to a note later, only the new link is downloaded. Notes changed outside Emacs, for example on another device and brought over by sync, are checked for new links too, a minute after the change; this uses the file watches of `tiles-watch-files`, which start a few seconds after Emacs starts (see `tiles-preload`), or, with `tiles-preload` set to `nil`, once you open the dashboard or search in a session. Pages that could not be downloaded, or that the server answered with an error, are tried again the next time the note is saved. When a note's date changes (`u`, `d`, `M-x tiles-touch`), its archives are renamed with it; deleting a note keeps its archives.
+The `warc/` folder mirrors the note folders, and each archive is named after its note with a letter added (`a`, `b`, … `z`, then `aa`, `ab`, …), in the order the links appear. When you add a link to a note later, only the new link is downloaded. Notes changed outside Emacs, for example on another device and brought over by sync, are checked for new links too, a minute after the change; this uses the file watches of `tiles-watch-files`, which start a few seconds after Emacs starts (see `tiles-preload`), or, with `tiles-preload` set to `nil`, once you open the dashboard or search in a session. Pages that could not be downloaded, or that the server answered with an error, are tried again the next time the note is saved; to try them again without changing the note, run `M-x tiles-archive-links` in the note's buffer or on its line in the dashboard (if the note has unsaved changes, it offers to save them first). When a note's date changes (`u`, `d`, `M-x tiles-touch`), its archives are renamed with it; deleting a note keeps its archives.
 
 Only links to web pages count: local links such as `[[/r/rachete]]` are left alone, and so are links to the hosts in `tiles-archive-exclude-hosts` and their subdomains, e.g. `(setq tiles-archive-exclude-hosts '("example.com"))`. Links in `&&` private paragraphs are archived too.
 
@@ -345,6 +345,8 @@ URL: arstechnica.com/space/2026/09/europe-will-go-it-alone-on-venus-mission
 ```
 
 Each address stays on one line: a longer one is cut to the width of the window, ending in `…` (hover over it to see it whole). Move to a line and press `RET` (or click it) to see the archived page, in a read-only buffer: only its title and text, without the menus, headers, footers and sidebars around them (`R` switches to the whole page and back); `q` closes it and brings the note back. The list cannot be edited, is never saved into the note, and is updated when a new archive is made. Nothing about archives ends up in exports: dynamic blocks read the note files, and an Org export of a note's buffer leaves the list out.
+
+**Archiving a page without linking to it.** `M-x tiles-attach-url`, in a note's buffer or on a note in the dashboard, asks for a URL (offering the one in the clipboard) and archives that page with the note, without adding the URL to the note's text. The page is saved in `warc/` as the note's linked pages are, named after the note with the next letter, and listed below the note on a `URL:` line like them; the download runs in the background, and the echo area says when it is done. Since the URL is not in the note, a page that could not be downloaded is not tried again when the note is saved: run the command again. A page the note already has is not downloaded twice, and the sites and file types excluded from archiving are refused. Like the rest of archiving, it needs `tiles-archive-urls` on.
 
 Notes you already have are archived the next time you save them. To archive all of them at once, run the script in `scripts/` from a terminal, with the same exclusions; `--dry-run` lists the links first without downloading anything:
 
@@ -416,6 +418,26 @@ FILE: pad-39A.jpg
 `RET` (or a click) on a file opens it as an Org file link would: images and text in Emacs, PDFs and other files in the application your system has for them (see `org-file-apps`). In the dashboard, `TAB` shows how many files a note has on its stats line.
 
 Attachments follow their note: when its date changes (`u`, `d`, `M-x tiles-touch`), its folder is renamed and moved with it. Deleting a note (`D`) deletes its attached files too, so that no file is left without its note; the confirmation says how many there are, and they go to the trash when `delete-by-moving-to-trash` is set.
+
+To keep a web page with a note without linking to it, see `tiles-attach-url` in [Archiving linked pages](#archiving-linked-pages-optional).
+
+### Adding a reference from a DOI
+
+`M-x tiles-attach-doi`, in a note's buffer or on a note in the dashboard, asks for a DOI (offering the one in the region, the clipboard or the kill ring) and adds its reference to the note, as a [private paragraph](#private-paragraphs): a `doi:` line, and the reference on the next line. In the note's buffer, the paragraph goes at point, with a blank line before and after it (with point in the middle of a paragraph, that splits it), and point ends up after it; from the dashboard, or with point on the tag line or below it, the paragraph goes at the end of the note's text, just before the tag line:
+
+```
+Quantum sensors measured temperature inside a
+*living cell* with nanodiamonds.
+
+&& doi:10.1038/nature12373
+Kucsko, G., Maurer, P. C., Yao, N. Y., Kubo, M., Noh, H. J., Lo, P. K., Park, H., & Lukin, M. D. (2013). Nanometre-scale thermometry in a living cell. Nature, 500(7460), 54–58.
+
+science/biology
+```
+
+The DOI can be given as `10.1038/nature12373`, `doi:10.1038/nature12373` or `https://doi.org/10.1038/nature12373`. The reference is asked of doi.org, whose registration agencies (Crossref, DataCite, mEDRA) format it in the APA style, and is added as plain text on one line, without the DOI's address, since the line above has the DOI (Org opens `doi:` as a link). A DOI that doi.org doesn't know, or has no reference for, is reported and nothing is added.
+
+Unlike attachments, the reference is part of the note file. Being private, it shows when you edit the note or expand it with `TAB` in the dashboard, but not in previews, stitched views, dynamic blocks or exports. If the note is open in a buffer, the paragraph goes into the buffer, which is then saved, unless it already had unsaved changes: then it is left for you to save (and `C-/` undoes it). If the note already mentions the DOI, the command asks before adding it again.
 
 ### Org dynamic blocks
 

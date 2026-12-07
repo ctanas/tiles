@@ -21,6 +21,10 @@
 (require 'tiles)
 (require 'org)
 (require 'org-element)
+;; The tests of the commands that fetch for a note use its notes folders.
+(require 'tiles-tests (expand-file-name "tiles-tests"
+                                        (file-name-directory
+                                         (or load-file-name buffer-file-name))))
 
 ;; As a user does: this sets up how Emacs opens WARC files (visiting
 ;; .warc and .warc.gz files, RET in Dired), which some tests rely on.
@@ -1371,6 +1375,284 @@ WRAPPER, if non-nil, is the opening tag of an element around the article."
   (should (equal (tiles-warc-canonical-url "https://Example.com/a b#top") "https://example.com/a%20b"))
   (should-not (tiles-warc-canonical-url "mailto:someone@example.com"))
   (should-not (tiles-warc-canonical-url "file:///etc/hosts")))
+
+;;;; Fetching for a note: a page, its links, a DOI
+
+(defmacro tiles-warc-test--with-archiving (&rest body)
+  "Run BODY with archiving on and an empty queue, downloads starting at once."
+  (declare (indent 0))
+  `(let ((tiles-archive-urls t)
+         (tiles--archive-idle-delay 0)
+         (tiles--archive-queue nil)
+         (tiles--archive-current nil)
+         (tiles--archive-results (make-hash-table :test 'equal))
+         (tiles--archive-skipped (make-hash-table :test 'equal)))
+     ,@body))
+
+(defun tiles-warc-test--archive-wait ()
+  "Wait until every queued link is archived, or not."
+  (with-timeout (10 (error "Archiving did not finish"))
+    (while (or tiles--archive-current tiles--archive-queue)
+      (accept-process-output nil 0.05))))
+
+(defun tiles-warc-test--file-text (file)
+  "Return the text of FILE."
+  (with-temp-buffer
+    (insert-file-contents file)
+    (buffer-string)))
+
+(ert-deftest tiles-warc-test-attach-url ()
+  "A page is archived with a note without being added to it."
+  (tiles-test-with-notes
+    (tiles-warc-test--with-server (base (tiles-warc-test--routes))
+      (let ((note (tiles-test-note "T20260924101500")))
+        (should-error (tiles-attach-url (concat base "/final") note) :type 'user-error)
+        (tiles-warc-test--with-archiving
+          (let ((url (tiles-attach-url (concat base "/final#top") note)))
+            (should (equal url (concat base "/final")))
+            ;; Queued: asking again does nothing.
+            (should-not (tiles-attach-url (concat base "/final") note))
+            (tiles-warc-test--archive-wait)
+            (let ((archives (tiles--note-archives note)))
+              (should (equal (mapcar #'file-name-nondirectory archives)
+                             '("T20260924101500a.warc.gz")))
+              (should (member url (tiles-warc-archived-urls (car archives)))))
+            ;; Archived: asking again does nothing.
+            (should-not (tiles-attach-url url note))
+            (should (equal (tiles-warc-test--file-text note)
+                           "A paragraph about *Falcon-9*.\n\nmisc\n"))
+            ;; It is listed below the note.
+            (with-current-buffer (find-file-noselect note)
+              (should (string-search "URL: 127.0.0.1" (buffer-string))))
+            (let ((tiles-archive-exclude-hosts '("127.0.0.1")))
+              (should-error (tiles-attach-url (concat base "/") note) :type 'user-error))
+            (let ((tiles-archive-exclude-file-types '("pdf")))
+              (should-error (tiles-attach-url (concat base "/a.pdf") note) :type 'user-error))
+            (should-error (tiles-attach-url "ftp://example.com/" note) :type 'user-error)))))))
+
+(ert-deftest tiles-warc-test-archive-links ()
+  "The links of a note not archived yet are archived on request."
+  (tiles-test-with-notes
+    (tiles-warc-test--with-server (base (tiles-warc-test--routes))
+      (let ((note (tiles-test-note
+                   "T20260924101500"
+                   (format "See %s/final and [[%s/missing][this]].\n\nmisc\n" base base))))
+        (should-error (tiles-archive-links note) :type 'user-error)
+        (tiles-warc-test--with-archiving
+          (should (= (tiles-archive-links note) 2))
+          (tiles-warc-test--archive-wait)
+          (should (= (length (tiles--note-archives note)) 1))
+          ;; The page the server did not find is tried again.
+          (should (= (tiles-archive-links note) 1))
+          (tiles-warc-test--archive-wait)
+          (should (= (length (tiles--note-archives note)) 1))
+          ;; Unsaved changes are saved first, when the user agrees.
+          (with-current-buffer (find-file-noselect note)
+            (goto-char (point-min))
+            (insert (format "Also %s/old. " base))
+            (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t)))
+              (should (= (tiles-archive-links note) 2)))
+            (should-not (buffer-modified-p)))
+          (tiles-warc-test--archive-wait)
+          (should (= (length (tiles--note-archives note)) 2)))))))
+
+(ert-deftest tiles-warc-test-doi-normalize ()
+  (should (equal (tiles--doi-normalize " 10.1038/nature12373 ") "10.1038/nature12373"))
+  (should (equal (tiles--doi-normalize "doi:10.1038/nature12373") "10.1038/nature12373"))
+  (should (equal (tiles--doi-normalize "DOI: 10.1038/nature12373") "10.1038/nature12373"))
+  (should (equal (tiles--doi-normalize "https://doi.org/10.1038/nature12373") "10.1038/nature12373"))
+  (should (equal (tiles--doi-normalize "http://dx.doi.org/10.1038%2Fnature12373") "10.1038/nature12373"))
+  (should (equal (tiles--doi-normalize "10.1002/(SICI)1097-4636(199706)35:4<477::AID-JBM8>3.0.CO;2-H")
+                 "10.1002/(SICI)1097-4636(199706)35:4<477::AID-JBM8>3.0.CO;2-H"))
+  (should-not (tiles--doi-normalize "nature12373"))
+  (should-not (tiles--doi-normalize "10.1038/two words"))
+  (should-not (tiles--doi-normalize "https://example.com/10.1038/nature12373"))
+  (should-not (tiles--doi-normalize nil)))
+
+(ert-deftest tiles-warc-test-doi-clean ()
+  "References are cleaned up as tilesnet2's `doi_reference' does."
+  (should (equal (tiles--doi-clean
+                  "Doe, J. (2020). <i>A title</i> &amp; more &#8211; x&#x2014;y.\n")
+                 "Doe, J. (2020). A title & more – x—y."))
+  ;; The DOI's address goes: the doi: line above has it.
+  (should (equal (tiles--doi-clean
+                  "Kucsko, G. (2013). Thermometry.\u00a0Nature, 500(7460), 54–58.
+ https://doi.org/10.1038/nature12373\n")
+                 "Kucsko, G. (2013). Thermometry. Nature, 500(7460), 54–58."))
+  ;; Only inline tags are removed, as tilesnet2 removes them.
+  (should (equal (tiles--doi-clean "A <sub>2</sub> <scp>b</scp> <a href=x>c</a>")
+                 "A 2 b <a href=x>c</a>"))
+  (should (equal (tiles--doi-clean "Unknown &foo; kept") "Unknown &foo; kept")))
+
+(ert-deftest tiles-warc-test-doi-reference-p ()
+  "A reference has its year in parentheses, and no DOI, as tilesnet2 tells them."
+  (should (tiles--doi-reference-p "Launius, R. D. (2005). Perceptions of Apollo."))
+  (should (tiles--doi-reference-p "Agency. (n.d.). A page."))
+  (should-not (tiles--doi-reference-p "G. Doe, “Orbits,” Journal, 2020."))
+  (should-not (tiles--doi-reference-p "Doe, J. (2020). Orbits. 10.1234/abc")))
+
+(defconst tiles-warc-test--entry
+  "Doe, J. (2020). <i>Orbits</i> – a study. Journal. https://doi.org/10.1234/abc"
+  "The reference served by the test server.")
+
+(defconst tiles-warc-test--reference
+  "Doe, J. (2020). Orbits – a study. Journal."
+  "The reference `tiles-attach-doi' makes of the test server's.")
+
+(defun tiles-warc-test--doi-routes ()
+  "Return the routes of a test server that formats DOIs."
+  `(("/10.1234/abc" . ,(tiles-warc-test--response
+                        "302 Found" '(("Location" . "/works/10.1234%2Fabc/transform")) ""))
+    ("/works/10.1234%2Fabc/transform"
+     . ,(tiles-warc-test--response "200 OK" '(("Content-Type" . "text/x-bibliography"))
+                                   (concat tiles-warc-test--entry "\n")))
+    ("/10.1234/page" . ,(tiles-warc-test--response
+                         "200 OK" '(("Content-Type" . "text/html")) "<h1>Landing page</h1>"))
+    ("/10.1234/ieee" . ,(tiles-warc-test--response
+                         "200 OK" '(("Content-Type" . "text/x-bibliography; charset=utf-8"))
+                         "[1]G. Doe, “Orbits,” Journal, 2020, doi: 10.1234/ieee."))
+    ("/10.1234/style" . ,(tiles-warc-test--response
+                          "406 Not Acceptable" '(("Content-Type" . "text/plain")) "No style"))))
+
+(defconst tiles-warc-test--entry-paragraph
+  (concat "&& doi:10.1234/abc\n" tiles-warc-test--reference)
+  "The paragraph `tiles-attach-doi' adds for the test server's reference.")
+
+(ert-deftest tiles-warc-test-attach-doi ()
+  "A DOI and its reference are added to the note file as a private paragraph."
+  (tiles-test-with-notes
+    (tiles-warc-test--with-server (base (tiles-warc-test--doi-routes))
+      (let ((tiles--doi-resolver (concat base "/"))
+            (note (tiles-test-note "T20260924101500")))
+        (should (equal (tiles-attach-doi "https://doi.org/10.1234/abc" note)
+                       tiles-warc-test--entry-paragraph))
+        (should (equal (tiles-warc-test--file-text note)
+                       (concat "A paragraph about *Falcon-9*.\n\n"
+                               tiles-warc-test--entry-paragraph "\n\nmisc\n")))
+        ;; Saved in UTF-8.
+        (should (string-search (encode-coding-string "–" 'utf-8)
+                               (with-temp-buffer
+                                 (set-buffer-multibyte nil)
+                                 (insert-file-contents-literally note)
+                                 (buffer-string))))
+        ;; Both requests asked for the reference, as tilesnet2 asks.
+        (should (= (length tiles-warc-test--requests) 2))
+        (dolist (request tiles-warc-test--requests)
+          (should (string-search
+                   "\r\nAccept: text/x-bibliography; style=apa; locale=en-US\r\n" request)))
+        ;; A private paragraph: in the note, not in what is shown.
+        (let ((content (plist-get (tiles--parse-note-file note) :content)))
+          (should (equal (tiles--extract-private-paragraphs content)
+                         (list (concat "doi:10.1234/abc\n" tiles-warc-test--reference))))
+          (should (equal (tiles--strip-private-paragraphs content)
+                         "A paragraph about *Falcon-9*.")))
+        ;; The note cites the DOI already: asked first.
+        (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) nil)))
+          (should-error (tiles-attach-doi "10.1234/ABC" note) :type 'user-error))
+        (should (= (length tiles-warc-test--requests) 2))))))
+
+(ert-deftest tiles-warc-test-attach-doi-errors ()
+  "Nothing is added when there is no reference, or the note has no tag line."
+  (tiles-test-with-notes
+    (tiles-warc-test--with-server (base (tiles-warc-test--doi-routes))
+      (let* ((tiles--doi-resolver (concat base "/"))
+             (note (tiles-test-note "T20260924101500"))
+             (text (tiles-warc-test--file-text note)))
+        (should-error (tiles-attach-doi "not a doi" note) :type 'user-error)
+        ;; Unknown, no reference, one tilesnet2 would not know, an error.
+        (dolist (doi '("10.1234/missing" "10.1234/page" "10.1234/ieee" "10.1234/style"))
+          (should-error (tiles-attach-doi doi note) :type 'user-error))
+        (should (equal (tiles-warc-test--file-text note) text))
+        (let ((untagged (tiles-test-note "T20260924101600" "Only a paragraph.\n")))
+          (should-error (tiles-attach-doi "10.1234/abc" untagged) :type 'user-error)
+          (should (equal (tiles-warc-test--file-text untagged) "Only a paragraph.\n")))))))
+
+(ert-deftest tiles-warc-test-attach-doi-in-buffer ()
+  "With point on the tag line or below, the paragraph goes before the tag line."
+  (tiles-test-with-notes
+    (tiles-warc-test--with-server (base (tiles-warc-test--doi-routes))
+      (let ((tiles--doi-resolver (concat base "/"))
+            (note (tiles-test-note "T20260924101500" "A paragraph.\n\n\nmisc\n\n")))
+        ;; An attached file puts a list below the note.
+        (tiles-attach (tiles-test-outside-file "scan.pdf" "%PDF") note)
+        (with-current-buffer (find-file-noselect note)
+          (should tiles--archive-list)
+          (setq buffer-read-only t)
+          ;; Point in the list below the note.
+          (goto-char (point-max))
+          (tiles-attach-doi "10.1234/abc" note)
+          ;; Saved, since there were no unsaved changes; the list stays.
+          (should-not (buffer-modified-p))
+          (should (string-search "FILE: scan.pdf" (buffer-string)))
+          (should (equal (tiles-warc-test--file-text note)
+                         (concat "A paragraph.\n\n" tiles-warc-test--entry-paragraph
+                                 "\n\n\nmisc\n\n")))
+          ;; Unsaved changes: the entry is added, and left to be saved.
+          (let ((inhibit-read-only t))
+            (goto-char (point-min))
+            (insert "Edited. "))
+          ;; Point on the tag line.
+          (goto-char (point-min))
+          (search-forward "misc")
+          (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t)))
+            (tiles-attach-doi "10.1234/abc" note))
+          (should (buffer-modified-p))
+          (should (equal (tiles-warc-test--file-text note)
+                         (concat "A paragraph.\n\n" tiles-warc-test--entry-paragraph
+                                 "\n\n\nmisc\n\n")))
+          (save-buffer)
+          (should (equal (tiles-warc-test--file-text note)
+                         (concat "Edited. A paragraph.\n\n" tiles-warc-test--entry-paragraph
+                                 "\n\n" tiles-warc-test--entry-paragraph
+                                 "\n\n\nmisc\n\n"))))))))
+
+(ert-deftest tiles-warc-test-attach-doi-at-point ()
+  "In the note's buffer, the paragraph goes at point, a paragraph of its own."
+  (tiles-test-with-notes
+    (tiles-warc-test--with-server (base (tiles-warc-test--doi-routes))
+      (let ((tiles--doi-resolver (concat base "/"))
+            (p tiles-warc-test--entry-paragraph)
+            (n 0))
+        ;; (NOTE WITH | AT POINT . NOTE AFTER)
+        (dolist (case `(("|One line.\n\nTwo.\n\nmisc\n"
+                         . ,(concat p "\n\nOne line.\n\nTwo.\n\nmisc\n"))
+                        ("One line.|\n\nTwo.\n\nmisc\n"
+                         . ,(concat "One line.\n\n" p "\n\nTwo.\n\nmisc\n"))
+                        ("One line.  |\n\nTwo.\n\nmisc\n"
+                         . ,(concat "One line.\n\n" p "\n\nTwo.\n\nmisc\n"))
+                        ("One line.\n|\nTwo.\n\nmisc\n"
+                         . ,(concat "One line.\n\n" p "\n\nTwo.\n\nmisc\n"))
+                        ("One line.\n\n|Two.\n\nmisc\n"
+                         . ,(concat "One line.\n\n" p "\n\nTwo.\n\nmisc\n"))
+                        ("One| line.\n\nTwo.\n\nmisc\n"
+                         . ,(concat "One\n\n" p "\n\nline.\n\nTwo.\n\nmisc\n"))
+                        ("One line,\n|two lines.\n\nmisc\n"
+                         . ,(concat "One line,\n\n" p "\n\ntwo lines.\n\nmisc\n"))
+                        ("One line.\n\nTwo.|\n\nmisc\n"
+                         . ,(concat "One line.\n\nTwo.\n\n" p "\n\nmisc\n"))
+                        ("One line.\n\nTwo.\n\nmi|sc\n"
+                         . ,(concat "One line.\n\nTwo.\n\n" p "\n\nmisc\n"))))
+          (let* ((pos (1+ (string-search "|" (car case))))
+                 (note (tiles-test-note (format "T2026092410%04d" (cl-incf n))
+                                        (string-replace "|" "" (car case)))))
+            (with-current-buffer (find-file-noselect note)
+              (goto-char pos)
+              (tiles-attach-doi "10.1234/abc")
+              (should-not (buffer-modified-p))
+              (should (equal (tiles-warc-test--file-text note) (cdr case)))
+              (if (string-search "mi|sc" (car case))
+                  ;; On the tag line: before it, and point stays.
+                  (should (looking-at "sc"))
+                ;; Point after the paragraph.
+                (should (looking-back (regexp-quote tiles-warc-test--reference) nil))))))
+        ;; From elsewhere (the dashboard), before the tag line.
+        (let ((note (tiles-test-note "T20260924110000" "One line.\n\nmisc\n")))
+          (with-current-buffer (find-file-noselect note)
+            (goto-char (point-min)))
+          (with-temp-buffer
+            (tiles-attach-doi "10.1234/abc" note))
+          (should (equal (tiles-warc-test--file-text note)
+                         (concat "One line.\n\n" p "\n\nmisc\n"))))))))
 
 (provide 'tiles-warc-tests)
 ;;; tiles-warc-tests.el ends here

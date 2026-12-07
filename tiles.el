@@ -66,6 +66,11 @@
 ;;   default; turn it on with (setq tiles-archive-urls t).
 ;; - Attached files (PDFs, images...): kept in attach/, next to the notes,
 ;;   listed below the note, never written into it (tiles-attach)
+;; - A web page archived with a note without linking to it
+;;   (tiles-attach-url), and the note's missing links archived on
+;;   request (tiles-archive-links); both need archiving on
+;; - References from DOIs: a doi: line and the DOI's reference (APA),
+;;   added as a private && paragraph (tiles-attach-doi)
 ;;
 ;; Global keybindings (under C-c m):
 ;;   C-c m m   - Dashboard (tiles-show-notes)
@@ -144,6 +149,9 @@
 ;;   tiles-clear-cache - Force reload of all note data from disk
 ;;   tiles-rescan      - Re-read every note and rebuild the indices (G)
 ;;   tiles-attach      - Attach a file to the note (a in the dashboard)
+;;   tiles-attach-url  - Archive a web page with the note, not linking to it
+;;   tiles-attach-doi  - Add a DOI's reference to the note, as an && paragraph
+;;   tiles-archive-links - Archive the note's links not archived yet, now
 ;;   tiles-warc-open   - Open a WARC web archive in the viewer
 ;;   tiles-warc-capture - Save a web page in a new WARC archive
 ;;   tiles-show-notes  - Open the dashboard (also C-c m m)
@@ -1301,6 +1309,16 @@ Checks that the last non-empty line is a tag line preceded by a blank line."
   "Return non-nil if the web pages linked from notes are to be archived."
   tiles-archive-urls)
 
+(defun tiles--archive-check-enabled ()
+  "Signal a `user-error' unless archiving is on."
+  (unless (tiles--archive-enabled-p)
+    (user-error "Archiving is off: set `tiles-archive-urls' to t to turn it on")))
+
+(defun tiles--note-label (note)
+  "Return how messages name NOTE: its date and time, such as 2026-09-24 10:15."
+  (or (tiles--filename-to-timestamp (file-name-nondirectory note))
+      (file-name-base note)))
+
 (defun tiles--archive-directory ()
   "Return the directory holding the web archives of linked pages."
   (expand-file-name "warc" tiles-directory))
@@ -1437,17 +1455,25 @@ gives, minus those archived already or queued for NOTE."
                                         (insert-file-contents note)
                                         (buffer-string)))))))))
       (when urls
-        (let ((known (append (mapcan (lambda (file)
-                                       (ignore-errors (tiles-warc-archived-urls file)))
-                                     (tiles--note-archives note))
-                             (mapcar #'cdr (seq-filter (lambda (job)
-                                                         (equal (car job) note))
-                                                       (cons tiles--archive-current
-                                                             tiles--archive-queue))))))
+        (let ((known (tiles--note-known-urls note)))
           (seq-remove (lambda (url)
                         (or (member url known)
                             (gethash url tiles--archive-skipped)))
                       urls))))))
+
+(defun tiles--note-jobs (note)
+  "Return the links of NOTE being archived or queued, as (NOTE . URL)."
+  (let ((note (expand-file-name note)))
+    (seq-filter (lambda (job) (equal (car job) note))
+                (cons tiles--archive-current tiles--archive-queue))))
+
+(defun tiles--note-known-urls (note)
+  "Return the URLs NOTE has archives of, or that are queued for it.
+The archives' URLs include the redirects that led to their pages."
+  (append (mapcan (lambda (file)
+                    (ignore-errors (tiles-warc-archived-urls file)))
+                  (tiles--note-archives note))
+          (mapcar #'cdr (tiles--note-jobs note))))
 
 (defun tiles--archive-note (note)
   "Archive the web pages linked from NOTE that are not archived yet.
@@ -1566,8 +1592,7 @@ a list of (URL . REASON) for the others."
          (missed (cdr result))
          (total (+ archived (length missed))))
     (message "Tiles: note %s: %d of %d link%s archived%s"
-             (or (tiles--filename-to-timestamp (file-name-nondirectory note))
-                 (file-name-base note))
+             (tiles--note-label note)
              archived total (if (= total 1) "" "s")
              (if missed
                  (concat "; not archived: "
@@ -1633,6 +1658,35 @@ the wait again."
 
 (add-hook 'after-save-hook #'tiles--archive-after-save)
 
+;;;###autoload
+(defun tiles-archive-links (&optional note)
+  "Archive the links of NOTE that are not archived yet, now.
+Saving a note does it already; this tries again the links that could
+not be archived, without changing the note.  NOTE is the note visited
+in the current buffer or, in the dashboard, the note on the current
+line.  If its buffer has unsaved changes, offer to save it first.
+Needs `tiles-archive-urls'.  Return the number of links of NOTE being
+archived."
+  (interactive)
+  (let ((note (expand-file-name (or note (tiles--attach-target-note)))))
+    (tiles--archive-check-enabled)
+    (unless (tiles--note-archive-directory note)
+      (user-error "The note is not in `tiles-directory': %s" note))
+    (when-let* ((buffer (get-file-buffer note)))
+      (when (and (buffer-modified-p buffer)
+                 (y-or-n-p (format "Save note %s first? " (tiles--note-label note))))
+        ;; Saving archives its new links.
+        (with-current-buffer buffer
+          (save-buffer))))
+    (tiles--archive-note note)
+    (let ((count (length (tiles--note-jobs note))))
+      (message "Tiles: note %s: %s" (tiles--note-label note)
+               (if (zerop count)
+                   "no link left to archive"
+                 (format "archiving %d link%s in the background"
+                         count (if (= count 1) "" "s"))))
+      count)))
+
 ;;; Attached files
 
 ;; Files attached to a note (PDFs, images, anything) are kept in their
@@ -1681,7 +1735,7 @@ That is NAME, or NAME with -2, -3... before its extension."
     (expand-file-name candidate dir)))
 
 (defun tiles--attach-target-note ()
-  "Return the note `tiles-attach' attaches to.
+  "Return the note `tiles-attach' and the commands like it work on.
 That is the note visited in the current buffer, or in the dashboard,
 the note on the current line."
   (let ((note (cond
@@ -1723,6 +1777,52 @@ listed below it; RET on one opens it.  Return the attached copy."
       (message "Attached %s to note %s" (file-name-nondirectory target)
                (tiles--filename-to-timestamp (file-name-nondirectory note)))
       target)))
+
+;;;###autoload
+(defun tiles-attach-url (url &optional note)
+  "Archive the web page at URL with NOTE, without adding URL to the note.
+The page is saved in the note's folder in warc/, as the pages the note
+links to are, and listed below the note on a URL: line.  It is fetched
+in the background, and the echo area says when it is done.  NOTE is the
+note visited in the current buffer or, in the dashboard, the note on
+the current line.  Interactively, offer the URL in the clipboard.
+
+As URL is not in the note, a page that could not be fetched is not
+tried again when the note is saved: run the command again for it.
+Hosts and file types excluded from archiving are refused (see
+`tiles-archive-exclude-hosts' and `tiles-archive-exclude-file-types').
+Needs `tiles-archive-urls'.  Return URL in the form it is fetched, or
+nil if the note has the page already."
+  (interactive
+   (let ((note (tiles--attach-target-note)))
+     (tiles--archive-check-enabled)
+     (list (let ((default (tiles--warc-clipboard-url)))
+             (read-string (format-prompt "Archive URL with note %s" default
+                                         (tiles--note-label note))
+                          nil nil default))
+           note)))
+  (tiles--archive-check-enabled)
+  (let ((note (expand-file-name (or note (tiles--attach-target-note))))
+        (url (tiles--warc-capture-url url)))
+    (unless (file-exists-p note)
+      (user-error "No such note: %s" note))
+    (unless (tiles--note-archive-directory note)
+      (user-error "The note is not in `tiles-directory': %s" note))
+    (when (tiles--archive-excluded-p url)
+      (user-error "%s is excluded from archiving (see `tiles-archive-exclude-hosts' \
+and `tiles-archive-exclude-file-types')" url))
+    (when-let* ((type (gethash url tiles--archive-skipped)))
+      (user-error "%s is %s, excluded by `tiles-archive-exclude-file-types'" url type))
+    (if (member url (tiles--note-known-urls note))
+        (progn
+          (message "Tiles: note %s has %s already" (tiles--note-label note) url)
+          nil)
+      (setq tiles--archive-queue
+            (append tiles--archive-queue (list (cons note url))))
+      (tiles--archive-next)
+      (message "Tiles: archiving %s with note %s in the background"
+               url (tiles--note-label note))
+      url)))
 
 (defun tiles--attach-rename (note new-note)
   "Move the files attached to NOTE to the folder of NEW-NOTE, its new name."
@@ -2004,6 +2104,303 @@ mouse event, when there is one."
      (archive (tiles-warc-open archive))
      (attachment (tiles--attach-open attachment))
      (t (user-error "No web archive or attached file on this line")))))
+
+;;; References from DOIs
+
+;; `tiles-attach-doi' adds a DOI's reference to a note, as a private
+;; paragraph: a doi: line, and the reference on the next line,
+;;
+;;   && doi:10.1038/nature12373
+;;   Kucsko, G., ... (2013). Nanometre-scale thermometry in a living
+;;   cell. Nature, 500(7460), 54-58.
+;;
+;; the format of tilesnet2 (the web dashboard for the same notes, see the
+;; section on WARC files), whose editor has a DOI button that adds the
+;; same paragraph, and whose saves complete a doi: line of an && paragraph
+;; that has no reference yet.  The reference comes from doi.org, whose
+;; registration agencies (Crossref, DataCite, mEDRA) format it on request
+;; ("content negotiation": Accept: text/x-bibliography; style=apa).
+;; tilesnet2 tells a reference by its year in parentheses, as in APA, so
+;; the style is APA on both sides.  The lookup and the clean-up are
+;; tilesnet2's (`doi_reference' in tilesnet2.py): change both alike.  The
+;; request is made by the WARC code's fetcher, which link archiving uses.
+
+(defvar tiles--doi-resolver "https://doi.org/"
+  "URL that a DOI is appended to, to look it up.")
+
+(defconst tiles--doi-accept "text/x-bibliography; style=apa; locale=en-US"
+  "The Accept header that asks doi.org for a DOI's reference.")
+
+(defconst tiles--doi-regexp "\\b10\\.[0-9]\\{4,9\\}/[^][ \t\n\r\f\v<>\"]+"
+  "A DOI within a text, as tilesnet2's DOI_RE finds them.")
+
+(defconst tiles--doi-whitespace
+  "[ \t\n\r\f\v\u001c-\u001f\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+"
+  "Whitespace, as Python's `str.split' splits on it.")
+
+(defun tiles--doi-normalize (text)
+  "Return the DOI in TEXT, or nil if TEXT is not one.
+TEXT may be a DOI, such as 10.1038/nature12373, a DOI written
+doi:10.1038/nature12373, or a doi.org URL."
+  (let ((case-fold-search t)
+        (doi (string-trim (or text ""))))
+    (cond
+     ((string-match "\\`https?://\\(?:dx\\.\\|www\\.\\)?doi\\.org/" doi)
+      (setq doi (decode-coding-string (url-unhex-string (substring doi (match-end 0)))
+                                      'utf-8)))
+     ((string-match "\\`doi:[ \t]*" doi)
+      (setq doi (substring doi (match-end 0)))))
+    (and (string-match-p "\\`10\\.[0-9]\\{4,9\\}/[^[:space:]]+\\'" doi)
+         doi)))
+
+(defun tiles--doi-at-hand ()
+  "Return the DOI in the region, the clipboard or the kill ring, or nil."
+  (seq-some (lambda (text)
+              (and (stringp text)
+                   (tiles--doi-normalize (substring-no-properties text))))
+            (cons (and (use-region-p)
+                       (buffer-substring (region-beginning) (region-end)))
+                  (tiles--warc-clipboard-texts))))
+
+(defun tiles--doi-unescape (text)
+  "Return TEXT with its HTML character references decoded."
+  (replace-regexp-in-string
+   "&\\(#[0-9]+\\|#[xX][0-9a-fA-F]+\\|[a-zA-Z]+\\);"
+   (lambda (match)
+     (let* ((name (substring match 1 -1))
+            (char (cond
+                   ((string-prefix-p "#x" (downcase name))
+                    (string-to-number (substring name 2) 16))
+                   ((string-prefix-p "#" name)
+                    (string-to-number (substring name 1)))
+                   (t (cdr (assoc name '(("amp" . ?&) ("lt" . ?<) ("gt" . ?>)
+                                         ("quot" . ?\") ("apos" . ?')
+                                         ("nbsp" . ?\u00a0))))))))
+       (if (and char (characterp char) (> char 0))
+           (string char)
+         match)))
+   text t t))
+
+(defun tiles--doi-reference-p (line)
+  "Return non-nil if LINE is a DOI's reference, as tilesnet2 tells them.
+That is a year (or n.d.) in parentheses, as APA writes them, and no DOI."
+  (let ((case-fold-search nil))
+    (and (not (string-match-p tiles--doi-regexp line))
+         (string-match-p "(\\(?:[0-9]\\{4\\}\\|n\\.d\\.\\)" line))))
+
+(defun tiles--doi-clean (text)
+  "Return the reference TEXT, as doi.org gives it, on one line.
+The inline HTML of some agencies (<i>Title</i>) is removed, character
+references are decoded, and the DOI's address is removed, as the note
+has the DOI on the line above.  As tilesnet2's `doi_reference'."
+  (let* ((case-fold-search t)
+         (text (replace-regexp-in-string
+                "</?\\(?:i\\|b\\|em\\|strong\\|sub\\|sup\\|scp\\|span\\|u\\)\\b[^>]*>" "" text))
+         (text (tiles--doi-unescape text))
+         (text (replace-regexp-in-string
+                (concat "\\(?:" tiles--doi-whitespace "\\)?https?://\\(?:dx\\.\\)?doi\\.org/"
+                        "[^ \t\n\r\f\v\u00a0]+")
+                "" text))
+         (text (replace-regexp-in-string tiles--doi-regexp "" text)))
+    (string-join (split-string text tiles--doi-whitespace t) " ")))
+
+(defun tiles--doi-reference (doi)
+  "Return the reference of DOI, in the APA style, on one line.
+Signal a `user-error' if there is none."
+  (let* ((exchanges (tiles--warc-wait
+                     (lambda (callback)
+                       (tiles--warc-fetch-page-start
+                        (tiles--warc-capture-url
+                         (concat tiles--doi-resolver
+                                 (url-hexify-string doi url-path-allowed-chars)))
+                        callback t tiles--doi-accept))))
+         (last (car (last exchanges)))
+         (status (plist-get last :status)))
+    (pcase-let ((`(,_ ,headers ,body) (tiles--warc-split-http (plist-get last :response))))
+      (let ((type (downcase (string-trim
+                             (car (split-string
+                                   (or (tiles--warc-field headers "Content-Type") "")
+                                   ";"))))))
+        (cond
+         ((= status 404)
+          (user-error "No such DOI: %s" doi))
+         ((not (<= 200 status 299))
+          (user-error "Could not look up DOI %s: the server answered %d" doi status))
+         ;; Agencies that do not format references send the DOI's page.
+         ((not (equal type "text/x-bibliography"))
+          (user-error "No reference is available for DOI %s" doi)))
+        (let* ((bytes (tiles--warc-http-payload headers body))
+               (reference (tiles--doi-clean
+                           (decode-coding-string
+                            bytes (tiles--warc-charset
+                                   (or (tiles--warc-field headers "Content-Type") "")
+                                   bytes)))))
+          ;; One tilesnet2 would not know for a reference: its next save
+          ;; there would add another.
+          (unless (tiles--doi-reference-p reference)
+            (user-error "No reference is available for DOI %s" doi))
+          reference)))))
+
+(defun tiles--doi-paragraph (doi reference)
+  "Return the private paragraph for DOI and its REFERENCE.
+A doi: line, then REFERENCE, as tilesnet2 writes them."
+  (format "&& doi:%s\n%s" doi reference))
+
+(defun tiles--note-tag-line-start ()
+  "Return the start of the tag line of the note in the current buffer, or nil.
+The tag line is the last line of the note that is not blank; the lists
+shown below the note (archives, attached files, similar notes) are not
+part of the note.  Return nil if that line does not follow a blank
+line, or is an && line."
+  (save-excursion
+    (goto-char (or (and tiles--archive-list
+                        (marker-position (car tiles--archive-list)))
+                   (and (markerp tiles--similar-region-start)
+                        (marker-position tiles--similar-region-start))
+                   (point-max)))
+    (skip-chars-backward " \t\n")
+    (forward-line 0)
+    (when (and (not (bobp))
+               (not (looking-at-p "&&?[ \t]"))
+               (save-excursion
+                 (forward-line -1)
+                 (looking-at-p "[ \t]*$")))
+      (point))))
+
+(defun tiles--note-content-end ()
+  "Return the end of the text of the note in the current buffer, or nil.
+That is the end of the last line before the blank line that precedes
+the note's tag line (see `tiles--note-tag-line-start').  Return nil if
+the note has no tag line after a blank line, or no text above it."
+  (when-let* ((tags (tiles--note-tag-line-start)))
+    (save-excursion
+      (goto-char tags)
+      (skip-chars-backward " \t\n")
+      (unless (bobp)
+        (pos-eol)))))
+
+(defun tiles--insert-paragraph-at (pos paragraph)
+  "Insert PARAGRAPH at POS, as a paragraph of its own; return its end.
+Spaces and tabs around POS are removed, and line breaks added where
+needed so that a blank line separates PARAGRAPH from the text before
+and after it: POS within a paragraph splits it."
+  (save-excursion
+    (goto-char pos)
+    (delete-horizontal-space)
+    (let ((before (cond ((bobp) "")
+                        ((not (bolp)) "\n\n")
+                        ((save-excursion (forward-line -1) (looking-at-p "[ \t]*$")) "")
+                        (t "\n")))
+          (after (cond ((not (eolp)) "\n\n")
+                       ((save-excursion (and (zerop (forward-line 1))
+                                             (looking-at-p "[ \t]*$")))
+                        "")
+                       (t "\n"))))
+      (insert before paragraph)
+      (prog1 (point)
+        (insert after)))))
+
+(defun tiles--note-text (note)
+  "Return the text of NOTE, as its buffer has it if one visits it."
+  (if-let* ((buffer (get-file-buffer note)))
+      (with-current-buffer buffer
+        (buffer-substring-no-properties
+         (point-min)
+         (or (and tiles--archive-list (marker-position (car tiles--archive-list)))
+             (point-max))))
+    (with-temp-buffer
+      (insert-file-contents note)
+      (buffer-string))))
+
+(defun tiles--note-add-paragraph (note paragraph &optional pos)
+  "Add PARAGRAPH to NOTE, at the end of its text, before its tag line.
+In a buffer visiting NOTE, it is added to the buffer, which is then
+saved, unless it had unsaved changes; otherwise NOTE's file is changed.
+With POS, a position in that buffer before the tag line, PARAGRAPH goes
+there instead (see `tiles--insert-paragraph-at'), and point after it.
+Return non-nil if the note was saved."
+  (let ((buffer (get-file-buffer note))
+        (missing (lambda ()
+                   (user-error "Note %s has no tag line after a blank line"
+                               (tiles--note-label note)))))
+    (if buffer
+        (with-current-buffer buffer
+          (let ((tags (or (tiles--note-tag-line-start) (funcall missing)))
+                (saved (not (buffer-modified-p)))
+                (inhibit-read-only t))
+            (if (and pos (< pos tags))
+                (goto-char (tiles--insert-paragraph-at pos paragraph))
+              (save-excursion
+                (goto-char (or (tiles--note-content-end) (funcall missing)))
+                (insert "\n\n" paragraph)))
+            (when saved
+              (save-buffer))
+            saved))
+      (with-temp-buffer
+        (insert-file-contents note)
+        (let ((coding last-coding-system-used)
+              (end (or (tiles--note-content-end) (funcall missing))))
+          (goto-char end)
+          (insert "\n\n" paragraph)
+          (let ((coding-system-for-write
+                 (if (memq (coding-system-base coding) '(undecided prefer-utf-8))
+                     (coding-system-change-text-conversion coding 'utf-8)
+                   coding)))
+            (write-region nil nil note nil 'silent))))
+      ;; As saving a buffer would: the dashboard line, then new links.
+      (tiles--refresh-note-line note)
+      (tiles--archive-note note)
+      t)))
+
+;;;###autoload
+(defun tiles-attach-doi (doi &optional note)
+  "Add the reference of DOI to NOTE, as a private paragraph.
+The reference is looked up through doi.org, in the APA style, and added
+as a paragraph of two lines: \"&& doi:\" and the DOI, then the
+reference, on one line, without the DOI's address.
+
+In the buffer visiting NOTE, the paragraph goes at point, with a blank
+line before and after it (point within a paragraph splits it), and
+point goes after it.  From the dashboard, or with point on the tag line
+or below it, the paragraph goes at the end of the note's text, before
+the tag line.
+
+The paragraph is part of the note, shown when the note is edited or
+expanded with TAB in the dashboard, but not in previews, stitched views
+or dynamic blocks.
+
+DOI may be written 10.1038/nature12373, doi:10.1038/nature12373 or as
+a doi.org URL; interactively, the DOI in the region, the clipboard or
+the kill ring is offered.  NOTE is the note visited in the current
+buffer or, in the dashboard, the note on the current line.  A buffer
+visiting NOTE is saved after, unless it had unsaved changes.  Return
+the paragraph."
+  (interactive
+   (let ((note (tiles--attach-target-note))
+         (default (tiles--doi-at-hand)))
+     (list (read-string (format-prompt "DOI for note %s" default (tiles--note-label note))
+                        nil nil default)
+           note)))
+  (let* ((note (expand-file-name (or note (tiles--attach-target-note))))
+         (doi (or (tiles--doi-normalize doi)
+                  (user-error "Not a DOI: %s" doi))))
+    (unless (file-exists-p note)
+      (user-error "No such note: %s" note))
+    (when (and (string-search (downcase doi) (downcase (tiles--note-text note)))
+               (not (y-or-n-p (format "Note %s mentions %s already.  Add its reference anyway? "
+                                      (tiles--note-label note) doi))))
+      (user-error "Nothing added"))
+    (let ((paragraph (tiles--doi-paragraph doi (tiles--doi-reference doi))))
+      (message "%s %s: %s"
+               (if (tiles--note-add-paragraph
+                    note paragraph
+                    ;; Point counts in the note's own buffer only.
+                    (and (eq (current-buffer) (get-file-buffer note)) (point)))
+                   "Added to note"
+                 "Added (not saved yet) to note")
+               (tiles--note-label note)
+               (substring paragraph (1+ (string-search "\n" paragraph))))
+      paragraph)))
 
 ;;; Tag-line fontification
 
@@ -4958,6 +5355,23 @@ Return BODY unchanged if it is not chunked."
         (erase-buffer)))
     (and (> (buffer-size) 0) (buffer-string))))
 
+(defun tiles--warc-http-payload (headers body)
+  "Return BODY, the body of an HTTP message with HEADERS, as sent.
+That is without its transfer and content codings, as a unibyte string."
+  (let ((transfer (downcase (or (tiles--warc-field headers "Transfer-Encoding") "")))
+        (content (downcase (string-trim
+                            (or (tiles--warc-field headers "Content-Encoding") "")))))
+    (when (string-search "chunked" transfer)
+      (setq body (tiles--warc-dechunk body)))
+    (cond
+     ((or (string-empty-p body)
+          (member content '("" "identity" "none")))
+      body)
+     ((member content '("gzip" "x-gzip" "deflate"))
+      ;; Some crawlers store the payload already decoded.
+      (or (tiles--warc-inflate body) body))
+     (t (user-error "Unsupported content encoding: %s" content)))))
+
 (defun tiles--warc-record-payload (archive record)
   "Return the payload of RECORD in ARCHIVE as a unibyte string.
 Transfer and content codings of HTTP responses are removed."
@@ -4965,19 +5379,7 @@ Transfer and content codings of HTTP responses are removed."
     (if (not (tiles-warc-record-http-status record))
         block
       (pcase-let ((`(,_ ,headers ,body) (tiles--warc-split-http block)))
-        (let ((transfer (downcase (or (tiles--warc-field headers "Transfer-Encoding") "")))
-              (content (downcase (string-trim
-                                  (or (tiles--warc-field headers "Content-Encoding") "")))))
-          (when (string-search "chunked" transfer)
-            (setq body (tiles--warc-dechunk body)))
-          (cond
-           ((or (string-empty-p body)
-                (member content '("" "identity" "none")))
-            body)
-           ((member content '("gzip" "x-gzip" "deflate"))
-            ;; Some crawlers store the payload already decoded.
-            (or (tiles--warc-inflate body) body))
-           (t (user-error "Unsupported content encoding: %s" content))))))))
+        (tiles--warc-http-payload headers body)))))
 
 (defconst tiles--warc-charset-aliases
   '(("iso-8859-1" . windows-1252) ("latin1" . windows-1252)
@@ -7138,6 +7540,14 @@ a `user-error' if URL cannot be captured."
         (setf (url-filename parsed) (concat "/" (url-filename parsed))))
       (url-encode-url (url-recreate-url parsed)))))
 
+(defun tiles--warc-clipboard-texts ()
+  "Return the text in the clipboard and the text at the head of the kill ring.
+Either may be nil."
+  (list (seq-some (lambda (type)
+                    (ignore-errors (gui-get-selection 'CLIPBOARD type)))
+                  '(UTF8_STRING STRING))
+        (car kill-ring)))
+
 (defun tiles--warc-clipboard-url ()
   "Return the URL in the clipboard, or at the head of the kill ring.
 Return nil if neither holds a URL."
@@ -7147,10 +7557,7 @@ Return nil if neither holds a URL."
                       (case-fold-search t))
                   (and (string-match-p "\\`https?://[^[:space:]]+\\'" text)
                        text))))
-            (list (seq-some (lambda (type)
-                              (ignore-errors (gui-get-selection 'CLIPBOARD type)))
-                            '(UTF8_STRING STRING))
-                  (car kill-ring))))
+            (tiles--warc-clipboard-texts)))
 
 (defun tiles--warc-read-capture-url ()
   "Read the URL of a page to capture, offering the one in the clipboard."
@@ -7201,14 +7608,16 @@ adding to an existing archive."
         (user-error "Nothing captured")))
     file))
 
-(defun tiles--warc-http-request (url)
-  "Return the HTTP request that fetches URL."
+(defun tiles--warc-http-request (url &optional accept)
+  "Return the HTTP request that fetches URL.
+ACCEPT is the value of its Accept header, by default one asking for web
+pages."
   (let ((parsed (url-generic-parse-url url)))
     (concat "GET " (url-filename parsed) " HTTP/1.1\r\n"
             "Host: " (url-host parsed)
             (if (url-portspec parsed) (format ":%d" (url-port parsed)) "") "\r\n"
             "User-Agent: " tiles-warc-capture-user-agent "\r\n"
-            "Accept: text/html,application/xhtml+xml,*/*;q=0.8\r\n"
+            "Accept: " (or accept "text/html,application/xhtml+xml,*/*;q=0.8") "\r\n"
             ;; Compressed pages are smaller to fetch and to store.
             "Accept-Encoding: gzip\r\n"
             "Connection: close\r\n"
@@ -7230,17 +7639,18 @@ Other responses end when the server closes the connection."
            ((string-match "^content-length:[ \t]*\\([0-9]+\\)" head)
             (>= body (string-to-number (match-string 1 head))))))))))
 
-(defun tiles--warc-fetch-start (url callback &optional progress)
+(defun tiles--warc-fetch-start (url callback &optional progress accept)
   "Start fetching URL in the background and return a function that stops it.
 When the whole response has arrived, call CALLBACK with the exchange
 with the server: a plist with :url, :date, :ip, :status, :location,
 and :request and :response, the bytes sent and received.  If URL
 cannot be fetched, call CALLBACK with an error message instead.  With
-PROGRESS non-nil, report progress in the echo area."
+PROGRESS non-nil, report progress in the echo area.  ACCEPT is the
+value of the request's Accept header (see `tiles--warc-http-request')."
   (let* ((parsed (url-generic-parse-url url))
          (https (equal (url-type parsed) "https"))
          (host (string-trim (url-host parsed) "\\[" "]"))
-         (request (tiles--warc-http-request url))
+         (request (tiles--warc-http-request url accept))
          (buffer (tiles--warc-unibyte-buffer " *tiles-warc-capture*"))
          (date (current-time))
          (active (float-time))
@@ -7322,12 +7732,13 @@ PROGRESS non-nil, report progress in the echo area."
         (unless done
           (stop))))))
 
-(defun tiles--warc-fetch-page-start (url callback &optional progress)
+(defun tiles--warc-fetch-page-start (url callback &optional progress accept)
   "Start fetching URL in the background, following redirects.
 Return a function that stops fetching.  Call CALLBACK with the list of
 exchanges with the servers, as described in `tiles--warc-fetch-start', or
 with an error message if the page cannot be fetched.  With PROGRESS
-non-nil, report progress in the echo area."
+non-nil, report progress in the echo area.  Every request is sent with
+ACCEPT as its Accept header (see `tiles--warc-http-request')."
   (let (seen exchanges stop)
     (cl-labels
         ((fetch (url)
@@ -7339,7 +7750,7 @@ non-nil, report progress in the echo area."
                                        tiles--warc-max-redirects (car (last seen)))))
             (t
              (push url seen)
-             (setq stop (tiles--warc-fetch-start url #'fetched progress)))))
+             (setq stop (tiles--warc-fetch-start url #'fetched progress accept)))))
          (fetched (result)
            (if (stringp result)
                (funcall callback result)
