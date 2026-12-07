@@ -34,10 +34,10 @@ A note with meta-content, expanded to reveal the meta-content (meta-content is n
 <img width="1440" height="900" alt="Screenshot 2026-02-09 at 14 14 56" src="https://github.com/user-attachments/assets/1bf187fe-dfec-4ca8-b44a-8b3082c5a05e" />
 
 An example of a regular note, no title, Org Mode markup, tags on the last line (mandatory by default but can be disabled, see `tiles-tag-mode` below):
-<img width="2880" height="1800" alt="Screenshot 2026-02-09 at 14 15 27" src="https://github.com/user-attachments/assets/95150e31-c0ae-48ec-af5f-10b07016b8f8" />
+<img width="1440" height="900" alt="A regular note" src="docs/regular-note.png" />
 
 An example of a note with meta-content, added after main content, prefixed with `&&`:
-<img width="1440" height="900" alt="Screenshot 2026-02-09 at 14 16 00" src="https://github.com/user-attachments/assets/4a906c0e-3f4b-4224-9fda-cb75a75c1f2c" />
+<img width="1440" height="900" alt="A note with meta-content" src="docs/regular-note-meta.png" />
 
 The result of stitching all notes sharing the same keyword ("Falcon 9" in this case):
 <img width="1440" height="900" alt="Screenshot 2026-02-09 at 14 25 23" src="https://github.com/user-attachments/assets/4e7c94d7-a6f8-4c23-ad79-298cf0a3717c" />
