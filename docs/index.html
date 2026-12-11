@@ -1,808 +1,939 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>TILES &amp; TESS — Plain-text note-taking</title>
-  <style>
-    /* ── Design tokens ─────────────────────────────────────────────── */
-    :root {
-      --bg:          #F6F3EE;
-      --bg-code:     #EAE6DC;
-      --ink:         #1C1917;
-      --ink-mid:     #57534E;
-      --ink-faint:   #A8A29E;
-      --rule:        #D6D0C8;
-      --accent:      #2B5329;
-      --tag-red:     #9B0000;
-      --kw-green:    #1A5C1A;
-      --dark-bg:     #18160F;
-      --dark-ink:    #F0EDE6;
-      --dark-mid:    #B5AFA6;
-      --dark-faint:  #5C5850;
-      --dark-rule:   #2E2B24;
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TILES — Tagged Instant Lightweight Emacs Snippets</title>
+<meta name="description" content="TILES is an Emacs package for quick, title-less notes: one Org paragraph per file, found again through tags and bold keywords.">
+<meta property="og:title" content="TILES — Tagged Instant Lightweight Emacs Snippets">
+<meta property="og:description" content="One paragraph, one file, no title. An Emacs package for notes found again through tags and bold keywords.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://ctanas.github.io/tiles/">
+<meta property="og:image" content="https://ctanas.github.io/tiles/tiles-dashboard.png">
+<meta name="theme-color" content="#FFC700">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='3' width='24' height='24' fill='%23FFC700' stroke='%23141414' stroke-width='2'/%3E%3Crect x='27' y='7' width='2' height='22' fill='%23141414'/%3E%3Crect x='7' y='27' width='22' height='2' fill='%23141414'/%3E%3Cpath d='M9 9h12v3h-4.5v11h-3V12H9z' fill='%23141414'/%3E%3C/svg%3E">
+<link rel="preload" href="fonts/IBMPlexMono-400-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/InstrumentSerif-400-latin.woff2" as="font" type="font/woff2" crossorigin>
+<script>document.documentElement.classList.add('js')</script>
+<style>
+/* Fonts: IBM Plex Mono, Instrument Serif, Newsreader (SIL Open Font License, see fonts/) */
+@font-face { font-family: 'IBM Plex Mono'; font-style: italic; font-weight: 400; font-display: swap;
+  src: url(fonts/IBMPlexMono-400i-latin-ext.woff2) format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'IBM Plex Mono'; font-style: italic; font-weight: 400; font-display: swap;
+  src: url(fonts/IBMPlexMono-400i-latin.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 400; font-display: swap;
+  src: url(fonts/IBMPlexMono-400-latin-ext.woff2) format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 400; font-display: swap;
+  src: url(fonts/IBMPlexMono-400-latin.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 500; font-display: swap;
+  src: url(fonts/IBMPlexMono-500-latin-ext.woff2) format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 500; font-display: swap;
+  src: url(fonts/IBMPlexMono-500-latin.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 700; font-display: swap;
+  src: url(fonts/IBMPlexMono-700-latin-ext.woff2) format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 700; font-display: swap;
+  src: url(fonts/IBMPlexMono-700-latin.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Instrument Serif'; font-style: italic; font-weight: 400; font-display: swap;
+  src: url(fonts/InstrumentSerif-400i-latin-ext.woff2) format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'Instrument Serif'; font-style: italic; font-weight: 400; font-display: swap;
+  src: url(fonts/InstrumentSerif-400i-latin.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Instrument Serif'; font-style: normal; font-weight: 400; font-display: swap;
+  src: url(fonts/InstrumentSerif-400-latin-ext.woff2) format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'Instrument Serif'; font-style: normal; font-weight: 400; font-display: swap;
+  src: url(fonts/InstrumentSerif-400-latin.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Newsreader'; font-style: italic; font-weight: 400 500; font-display: swap;
+  src: url(fonts/Newsreader-400_500i-latin-ext.woff2) format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'Newsreader'; font-style: italic; font-weight: 400 500; font-display: swap;
+  src: url(fonts/Newsreader-400_500i-latin.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Newsreader'; font-style: normal; font-weight: 400 600; font-display: swap;
+  src: url(fonts/Newsreader-400_600-latin-ext.woff2) format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'Newsreader'; font-style: normal; font-weight: 400 600; font-display: swap;
+  src: url(fonts/Newsreader-400_600-latin.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 
-      --serif:  Georgia, 'Palatino Linotype', 'Book Antiqua', Palatino, serif;
-      --mono:   'Courier New', Courier, 'Lucida Console', monospace;
-      --measure: 66ch;
-    }
+/* ── Tokens ─────────────────────────────────────────────────────────── */
+:root {
+  --paper:   #FCFBF8;
+  --paper-2: #F3F1EB;
+  --white:   #FFFFFF;
+  --ink:     #141414;
+  --ink-2:   #3B3A37;
+  --ink-3:   #64625D;
+  --faint:   #8E8C86;
+  --rule:    #E2DFD7;
 
-    /* ── Reset ─────────────────────────────────────────────────────── */
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  /* the package's own faces */
+  --tag:     #A00000;   /* tiles-tags */
+  --kw:      #006600;   /* tiles-keywords */
+  --today:   #228B22;   /* tiles-timestamp-today */
+  --recent:  #3A5A2A;   /* tiles-timestamp-recent */
+  --old:     #7A7A7A;   /* tiles-timestamp-old, darkened for contrast */
+  --sel:     #FFC700;   /* tiles-notes-hl-line: Lufthansa yellow */
+  --expand:  #FFF8DC;   /* tiles-notes-expanded */
 
-    html { font-size: 18px; scroll-behavior: smooth; }
+  --mono:    'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --serif:   'Newsreader', 'Iowan Old Style', Georgia, serif;
+  --display: 'Instrument Serif', 'Newsreader', Georgia, serif;
 
-    body {
-      background: var(--bg);
-      color: var(--ink);
-      font-family: var(--serif);
-      line-height: 1.75;
-      -webkit-font-smoothing: antialiased;
-    }
+  --page:    76rem;
+  --prose:   40rem;
+  --pad:     clamp(1.25rem, 4vw, 3rem);
+}
 
-    /* ── Layout ────────────────────────────────────────────────────── */
-    .wrap {
-      max-width: var(--measure);
-      margin: 0 auto;
-      padding: 0 2rem;
-    }
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; scroll-padding-top: 1.5rem; }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 1.125rem/1.65 var(--serif);
+  font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+::selection { background: var(--sel); color: var(--ink); }
+img { max-width: 100%; height: auto; display: block; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 
-    section {
-      padding: 5rem 0;
-      border-top: 1px solid var(--rule);
-    }
+p { margin: 0 0 1.1em; color: var(--ink-2); max-width: var(--prose); }
+strong { color: var(--ink); font-weight: 600; }
+em { font-style: italic; }
 
-    /* ── Hero ──────────────────────────────────────────────────────── */
-    .hero {
-      padding: 9rem 0 7rem;
-      text-align: center;
-      border-top: none;
-      border-bottom: 1px solid var(--rule);
-    }
+a { color: inherit; text-decoration: underline; text-decoration-color: var(--sel);
+    text-decoration-thickness: .2em; text-underline-offset: .12em; }
+a:hover { background: var(--sel); text-decoration-color: var(--ink); }
 
-    .hero-eyebrow {
-      font-family: var(--mono);
-      font-size: 0.67rem;
-      letter-spacing: 0.3em;
-      text-transform: uppercase;
-      color: var(--ink-faint);
-      margin-bottom: 3rem;
-    }
+code, kbd, pre, .mono { font-family: var(--mono); }
+:not(pre) > code { white-space: nowrap; }
+code { font-size: .84em; background: var(--paper-2); padding: .08em .32em; border-radius: 2px; color: var(--ink); }
+kbd {
+  display: inline-block;
+  font: 500 .76rem/1.35 var(--mono);
+  padding: .12em .42em;
+  border: 1px solid #BEBAB0; border-bottom-width: 2px; border-radius: 4px;
+  background: var(--white); color: var(--ink);
+  white-space: nowrap; vertical-align: .08em;
+}
 
-    .wordmark {
-      display: flex;
-      align-items: baseline;
-      justify-content: center;
-      gap: 0.15em;
-      margin-bottom: 3rem;
-      line-height: 1;
-    }
+.wrap { max-width: var(--page); margin: 0 auto; padding: 0 var(--pad); }
 
-    .wm-tiles {
-      font-family: var(--serif);
-      font-size: 5.5rem;
-      font-weight: bold;
-      letter-spacing: -0.03em;
-      color: var(--ink);
-    }
+/* ── Top strip ──────────────────────────────────────────────────────── */
+.topbar {
+  display: flex; justify-content: space-between; align-items: center; gap: 1rem;
+  font: .74rem/1 var(--mono); letter-spacing: .04em; color: var(--ink-3);
+  padding-top: 1.2rem; padding-bottom: 1.2rem;
+}
+.topbar b { color: var(--ink); font-weight: 700; }
+.topbar nav { display: flex; gap: 1.4rem; }
+.topbar a { text-decoration: none; color: var(--ink-2); }
+.topbar a:hover { color: var(--ink); }
 
-    .wm-amp {
-      font-family: var(--serif);
-      font-size: 2.2rem;
-      color: var(--ink-faint);
-      font-weight: normal;
-      padding: 0 0.1em;
-    }
+/* ── Hero ───────────────────────────────────────────────────────────── */
+.hero { position: relative; padding: clamp(2.5rem, 7vw, 5.5rem) 0 clamp(3rem, 6vw, 4.5rem); overflow: hidden; }
+.hero::before {               /* the grout between tiles */
+  content: ""; position: absolute; inset: 0; z-index: -1;
+  background-image:
+    linear-gradient(var(--rule) 1px, transparent 1px),
+    linear-gradient(90deg, var(--rule) 1px, transparent 1px);
+  background-size: 56px 56px;
+  background-position: -1px -1px;
+  -webkit-mask-image: radial-gradient(ellipse 80% 75% at 18% 30%, #000 20%, transparent 75%);
+          mask-image: radial-gradient(ellipse 80% 75% at 18% 30%, #000 20%, transparent 75%);
+  opacity: .8;
+}
 
-    .wm-tess {
-      font-family: var(--serif);
-      font-size: 3rem;
-      font-weight: normal;
-      color: var(--ink-mid);
-    }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.wordmark { display: flex; gap: clamp(.45rem, 1.3vw, 1rem); margin: 0 0 1.6rem; padding: 0; font-weight: 400; }
+.wordmark > span[aria-hidden] {
+  --s: clamp(3.4rem, 11.5vw, 8.4rem);
+  width: var(--s); height: var(--s);
+  display: grid; place-items: center;
+  font: 700 calc(var(--s) * .6)/1 var(--mono);
+  background: var(--white);
+  border: 2px solid var(--ink);
+  box-shadow: 5px 5px 0 var(--ink);
+  transform: rotate(var(--r));
+  transition: transform .25s cubic-bezier(.2,.8,.3,1.2), box-shadow .25s;
+  animation: drop .75s cubic-bezier(.2,.9,.25,1.12) both;
+  animation-delay: calc(var(--i) * 75ms + 60ms);
+}
+.wordmark > span:nth-child(2) { background: var(--sel); }
+.wordmark > span[aria-hidden]:hover { transform: translate(-3px, -3px) rotate(0deg); box-shadow: 8px 8px 0 var(--ink); }
+@keyframes drop {
+  from { opacity: 0; transform: translateY(-46px) rotate(calc(var(--r) * 5)); }
+}
 
-    .hero-statement {
-      font-size: 1.25rem;
-      font-style: italic;
-      color: var(--ink-mid);
-      max-width: 44ch;
-      margin: 0 auto 3.5rem;
-      line-height: 1.55;
-    }
+.expansion { font: 400 clamp(.8rem, 1.6vw, 1rem)/1.4 var(--mono); color: var(--ink-3); letter-spacing: .01em; margin: 0 0 clamp(2rem, 5vw, 3.5rem); max-width: none; }
+.expansion b { color: var(--ink); font-weight: 700; }
+.ast { color: var(--faint); }
 
-    .pills {
-      display: flex;
-      justify-content: center;
-      gap: 0.75rem;
-      flex-wrap: wrap;
-    }
+.hero-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: clamp(2rem, 5vw, 5rem); align-items: end; }
+.statement {
+  font: 400 clamp(2.5rem, 5.6vw, 4.6rem)/1 var(--display);
+  letter-spacing: -.012em; margin: 0; color: var(--ink);
+}
+.statement em { color: var(--ink-3); }
+.kwd { font: 600 .62em/1 var(--mono); color: var(--kw); letter-spacing: -.02em; white-space: nowrap; }
+.kwd .ast { color: #7FA97F; font-weight: 400; }
 
-    .pill {
-      font-family: var(--mono);
-      font-size: 0.64rem;
-      letter-spacing: 0.15em;
-      text-transform: uppercase;
-      color: var(--ink-faint);
-      border: 1px solid var(--rule);
-      padding: 0.3em 0.85em;
-    }
+.lede { font-size: 1.2rem; line-height: 1.6; color: var(--ink-2); margin-bottom: 1.6rem; }
+.cta { display: flex; flex-wrap: wrap; gap: .7rem; align-items: center; }
+.install-chip {
+  display: inline-flex; align-items: center; gap: .9rem;
+  font: 500 .86rem/1 var(--mono);
+  background: var(--ink); color: var(--paper);
+  padding: .85rem .6rem .85rem 1.05rem;
+  border: 2px solid var(--ink);
+}
+.install-chip .p { color: var(--sel); }
+.btn {
+  font: 500 .8rem/1 var(--mono); letter-spacing: .02em;
+  padding: .9rem 1.05rem; border: 2px solid var(--ink); background: var(--white);
+  color: var(--ink); text-decoration: none; box-shadow: 3px 3px 0 var(--ink);
+  transition: transform .15s, box-shadow .15s, background .15s;
+}
+.btn:hover { background: var(--sel); transform: translate(-1px, -1px); box-shadow: 4px 4px 0 var(--ink); }
+.copy {
+  font: 500 .68rem/1 var(--mono); letter-spacing: .06em; text-transform: uppercase;
+  background: transparent; color: inherit; border: 1px solid currentColor; opacity: .7;
+  padding: .38rem .5rem; cursor: pointer; border-radius: 2px;
+}
+.copy:hover { opacity: 1; }
+.copy.done { opacity: 1; background: var(--sel); color: var(--ink); border-color: var(--sel); }
+.facts { margin: 1.4rem 0 0; font: .74rem/1.6 var(--mono); color: var(--ink-3); letter-spacing: .03em; max-width: none; }
+.facts span + span::before { content: "·"; margin: 0 .6em; color: var(--faint); }
 
-    /* ── Section anatomy ───────────────────────────────────────────── */
-    .eyebrow {
-      font-family: var(--mono);
-      font-size: 0.63rem;
-      letter-spacing: 0.3em;
-      text-transform: uppercase;
-      color: var(--ink-mid);
-      margin-bottom: 0.9rem;
-    }
+/* ── The dashboard (table of contents) ──────────────────────────────── */
+.dash-hint { font: .76rem/1.5 var(--mono); color: var(--ink-3); margin: 0 0 .9rem; max-width: none; }
+.emacs {
+  background: var(--white);
+  border: 2px solid var(--ink);
+  box-shadow: 8px 8px 0 var(--ink);
+  font: 400 .85rem/1.75 var(--mono);
+  color: var(--ink);
+}
+.buf { padding: 1rem clamp(.9rem, 2.4vw, 1.6rem) 1.2rem; }
+.buf p { margin: 0; max-width: none; color: inherit; }
+.dash-title b { font-weight: 400; }
+.dash-keys, .dash-status { color: #555; }
+.buf hr { border: 0; margin: .35rem 0; }
+.buf hr.dbl { border-top: 3px double #3A3A3A; }
+.buf hr.sgl { border-top: 1px solid #3A3A3A; margin-bottom: 1.75em; }
 
-    .rule-accent {
-      width: 2.5rem;
-      height: 2px;
-      background: var(--accent);
-      margin-bottom: 2rem;
-    }
+.lines { list-style: none; margin: 0; padding: 0; }
+.line {
+  display: grid; grid-template-columns: 16ch minmax(0, 1fr) 18ch; column-gap: 2ch;
+  margin: 0 calc(-1 * clamp(.9rem, 2.4vw, 1.6rem)); padding: 0 clamp(.9rem, 2.4vw, 1.6rem);
+  color: var(--ink); text-decoration: none;
+}
+.line:hover { background: transparent; }
+.line.sel, .line.sel:hover { background: var(--sel); }
+.line:focus-visible { outline: none; background: var(--sel); box-shadow: inset 3px 0 0 var(--ink); }
+.line .pv { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tg { color: var(--tag); }
 
-    h2 {
-      font-family: var(--serif);
-      font-size: 2rem;
-      font-weight: bold;
-      letter-spacing: -0.025em;
-      line-height: 1.2;
-      color: var(--ink);
-      margin-bottom: 1.6rem;
-    }
+.ts { color: var(--old); }
+.ts.today { color: var(--today); }
+.ts.recent { color: var(--recent); }
 
-    h3 {
-      font-family: var(--serif);
-      font-size: 1.1rem;
-      font-weight: bold;
-      letter-spacing: -0.01em;
-      color: var(--ink);
-      margin: 2.5rem 0 0.75rem;
-    }
+.modeline {
+  display: flex; gap: 2.4ch; white-space: nowrap; overflow: hidden;
+  background: #CFCFCF; border-top: 1px solid #8A8A8A; border-bottom: 1px solid #8A8A8A;
+  padding: .1rem clamp(.9rem, 2.4vw, 1.6rem);
+  font-size: .8rem; color: #111;
+}
+.modeline b { font-weight: 700; }
+.echo { padding: .15rem clamp(.9rem, 2.4vw, 1.6rem) .3rem; font-size: .8rem; color: var(--ink-2); min-height: 1.9em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-    p {
-      color: var(--ink-mid);
-      margin-bottom: 1.1rem;
-    }
+.js .lines li { animation: line-in .45s ease-out both; animation-delay: calc(var(--i) * 40ms + 550ms); }
+@keyframes line-in { from { opacity: 0; transform: translateX(-10px); } }
 
-    p:last-child { margin-bottom: 0; }
+/* ── Tiles (sections) ───────────────────────────────────────────────── */
+main { margin-top: clamp(4rem, 9vw, 7rem); }
+.tile {
+  display: grid; grid-template-columns: 12.5rem minmax(0, 1fr); column-gap: clamp(2rem, 4vw, 4rem);
+  padding-top: clamp(3.5rem, 7vw, 6rem); padding-bottom: clamp(3rem, 6vw, 5rem);
+  border-top: 1px solid var(--rule);
+}
+.rail { position: sticky; top: 2rem; align-self: start; font: .74rem/1.6 var(--mono); color: var(--ink-3); }
+.rail .no { display: block; font: italic 400 4.6rem/.9 var(--display); color: var(--ink); margin-bottom: .9rem; letter-spacing: -.02em; }
+.rail .fname { display: block; color: var(--ink-2); word-break: break-all; }
+.rail time { display: block; }
 
-    strong { color: var(--ink); }
+.body > :first-child { margin-top: 0; }
+h2 {
+  font: 400 clamp(2.3rem, 4.4vw, 3.6rem)/1.02 var(--display);
+  letter-spacing: -.01em; margin: 0 0 1.6rem; max-width: 22ch; color: var(--ink);
+}
+h2 em { color: var(--ink-3); }
+h3 { font: 600 .78rem/1.4 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--ink); margin: 2.8rem 0 1rem; }
 
-    code {
-      font-family: var(--mono);
-      font-size: 0.83em;
-      background: var(--bg-code);
-      padding: 0.1em 0.35em;
-      color: var(--ink);
-    }
+.tagline {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 1rem;
+  margin-top: 3rem; padding-top: 1.1rem; border-top: 1px dashed var(--rule);
+  font: .9rem/1.4 var(--mono);
+}
+.tagline .tg { letter-spacing: .01em; }
+.back { font-size: .74rem; color: var(--ink-3); text-decoration: none; }
+.back:hover { color: var(--ink); }
 
-    ul {
-      padding-left: 1.4rem;
-      margin-bottom: 1.1rem;
-    }
-    li {
-      color: var(--ink-mid);
-      margin-bottom: 0.35rem;
-    }
+.chip { display: inline-block; font: 600 .66rem/1 var(--mono); letter-spacing: .12em; text-transform: uppercase;
+        padding: .42em .65em; border: 1.5px solid var(--ink); margin: 0 .6rem 0 0; vertical-align: .15em; }
+.chip.new { background: var(--sel); }
+.chip.opt { background: var(--white); }
 
-    /* ── Callout quote ─────────────────────────────────────────────── */
-    .callout {
-      border-top: 2px solid var(--ink);
-      border-bottom: 1px solid var(--rule);
-      padding: 1.6rem 0;
-      margin: 2.5rem 0;
-    }
-    .callout p {
-      font-size: 1.1rem;
-      font-style: italic;
-      color: var(--ink);
-      margin: 0;
-      line-height: 1.5;
-    }
+/* pills of things left out */
+.nots { display: flex; flex-wrap: wrap; gap: .55rem; list-style: none; padding: 0; margin: 2rem 0 0; }
+.nots li { font: .78rem/1 var(--mono); padding: .55rem .75rem; border: 1px solid var(--ink); background: var(--white); }
+.nots li s { text-decoration-thickness: 1.5px; text-decoration-color: var(--tag); }
+.nots li.yes { background: var(--ink); color: var(--paper); }
 
-    /* ── Note file example ─────────────────────────────────────────── */
-    .note-file {
-      margin: 2.5rem 0;
-      border: 1px solid var(--rule);
-      overflow: hidden;
-    }
+blockquote.pull {
+  margin: 2.4rem 0; padding: 0 0 0 1.4rem; border-left: 6px solid var(--sel);
+  font: italic 400 clamp(1.6rem, 2.8vw, 2.2rem)/1.15 var(--display); color: var(--ink); max-width: 30ch;
+}
 
-    .note-file-bar {
-      background: var(--rule);
-      padding: 0.45rem 1rem;
-      font-family: var(--mono);
-      font-size: 0.68rem;
-      letter-spacing: 0.04em;
-      color: var(--ink-mid);
-      display: flex;
-      justify-content: space-between;
-    }
+/* anatomy of a note */
+.anatomy { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 2.2rem; align-items: start; margin: 2.2rem 0; }
+.notefile { margin: 0; background: var(--white); border: 1.5px solid var(--ink); box-shadow: 5px 5px 0 var(--ink); }
+.nf-bar { display: flex; justify-content: space-between; gap: 1rem; font: .72rem/1 var(--mono); padding: .6rem .9rem; border-bottom: 1.5px solid var(--ink); color: var(--ink-3); }
+.nf-bar b { color: var(--ink); font-weight: 500; }
+.nf-body { margin: 0; padding: 1.1rem 1.1rem 1.3rem; font: .84rem/1.85 var(--mono); overflow-x: auto; color: var(--ink); }
+.nf-body .k { font-weight: 700; }
+.nf-body .fn { color: var(--faint); }
+.nf-body .prv { color: var(--ink-3); font-style: italic; }
+.mk { display: inline-grid; place-items: center; width: 1.25rem; height: 1.25rem; margin-left: .35rem; border-radius: 50%;
+      background: var(--sel); color: var(--ink); font: 700 .66rem/1 var(--mono); vertical-align: .12em; font-style: normal; }
+.legend { list-style: none; margin: 0; padding: 0; counter-reset: mk; }
+.legend li { counter-increment: mk; position: relative; padding: 0 0 1rem 2rem; font-size: 1.02rem; line-height: 1.55; color: var(--ink-2); }
+.legend li::before { content: counter(mk); position: absolute; left: 0; top: .2rem; width: 1.25rem; height: 1.25rem; border-radius: 50%;
+                     background: var(--sel); display: grid; place-items: center; font: 700 .66rem/1 var(--mono); color: var(--ink); }
 
-    .note-file-body {
-      background: var(--bg-code);
-      padding: 1.4rem 1.5rem;
-      font-family: var(--mono);
-      font-size: 0.82rem;
-      line-height: 1.9;
-      white-space: pre-wrap;
-      color: var(--ink);
-    }
+/* screenshots */
+figure.shot { margin: 2.6rem 0; }
+.frame { background: var(--white); border: 1px solid var(--rule); box-shadow: 0 30px 50px -34px rgba(20, 20, 20, .45); overflow: hidden; }
+figure.shot.big .frame { border-color: #CFCBC2; }
+figcaption { font: .76rem/1.55 var(--mono); color: var(--ink-3); margin-top: .9rem; max-width: var(--prose); }
+figcaption b { color: var(--ink); font-weight: 600; }
 
-    .n-kw  { color: var(--kw-green); font-weight: bold; }
-    .n-tag { color: var(--tag-red); }
-    .n-prv { color: var(--ink-faint); font-style: italic; }
+/* key reference */
+.keys { display: grid; grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr)); gap: 0 2.6rem; margin: 1.4rem 0 0; }
+.keys > div { display: grid; grid-template-columns: 5.6rem 1fr; align-items: baseline; gap: .8rem; padding: .5rem 0; border-bottom: 1px dotted #CFCBC2; }
+.keys dt { white-space: nowrap; }
+.keys dd { margin: 0; font-size: 1rem; line-height: 1.4; color: var(--ink-2); }
+.keys dt kbd + kbd { margin-left: .2rem; }
 
-    /* ── Key bindings ──────────────────────────────────────────────── */
-    .kb {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.83rem;
-      line-height: 1.4;
-      margin: 1.8rem 0;
-    }
-    .kb thead th {
-      font-family: var(--mono);
-      font-size: 0.62rem;
-      letter-spacing: 0.25em;
-      text-transform: uppercase;
-      color: var(--ink-faint);
-      text-align: left;
-      padding: 0.25rem 1rem 0.25rem 0;
-      border-bottom: 1px solid var(--ink);
-    }
-    .kb td {
-      padding: 0.25rem 1rem 0.25rem 0;
-      border-bottom: 1px solid var(--rule);
-      color: var(--ink-mid);
-      vertical-align: top;
-    }
-    .kb tr:last-child td { border-bottom: none; }
-    .kb .key {
-      font-family: var(--mono);
-      font-size: 0.79rem;
-      color: var(--ink);
-      white-space: nowrap;
-    }
-    .kb td:first-child { width: 14ch; }
+/* query grammar */
+.grammar { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 1.4rem; margin: 1.8rem 0 2.2rem; }
+.grammar table { width: 100%; border-collapse: collapse; background: var(--white); border: 1.5px solid var(--ink); }
+.grammar caption { text-align: left; font: 600 .7rem/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; padding: 0 0 .7rem; color: var(--ink); }
+.grammar td { padding: .6rem .9rem; border-top: 1px solid var(--rule); vertical-align: baseline; }
+.grammar tr:first-child td { border-top: 0; }
+.grammar td:first-child { font: 500 .84rem/1.3 var(--mono); white-space: nowrap; width: 1%; }
+.grammar td:last-child { font-size: .98rem; color: var(--ink-3); font-style: italic; }
+.op { background: var(--sel); padding: 0 .12em; }
 
-    /* ── Query block ───────────────────────────────────────────────── */
-    .qblock {
-      background: var(--bg-code);
-      border-left: 3px solid var(--accent);
-      padding: 1rem 1.4rem;
-      margin: 1.4rem 0;
-      font-family: var(--mono);
-      font-size: 0.8rem;
-      line-height: 2;
-    }
-    .qlabel {
-      font-size: 0.62rem;
-      letter-spacing: 0.2em;
-      text-transform: uppercase;
-      color: var(--ink-faint);
-      margin-bottom: 0.4rem;
-      font-family: var(--mono);
-    }
-    .qline { color: var(--ink); }
-    .qcomment { color: var(--ink-faint); }
+/* Org source blocks, in Emacs's default font-lock colours */
+.src { position: relative; margin: 1.6rem 0; background: var(--white); border: 1px solid var(--rule); border-left: 4px solid var(--sel); max-width: 46rem; }
+.src .meta { font: .72rem/1 var(--mono); color: var(--faint); padding: .75rem 1rem 0; }
+.src .meta.end { padding: 0 1rem .75rem; }
+.src pre { margin: 0; padding: .6rem 1rem; font: .84rem/1.7 var(--mono); overflow-x: auto; color: var(--ink); }
+.src code { background: none; padding: 0; font-size: inherit; border-radius: 0; }
+.src .copy { position: absolute; top: .55rem; right: .6rem; color: var(--ink-3); }
+.f-k { color: #A020F0; }   /* font-lock-keyword-face */
+.f-s { color: #8B2252; }   /* font-lock-string-face */
+.f-b { color: #483D8B; }   /* font-lock-builtin-face */
+.f-c { color: #008B8B; }   /* font-lock-constant-face */
+.f-d { color: #7A7A7A; }   /* org-meta-line */
 
-    /* ── Interop table ─────────────────────────────────────────────── */
-    .interop {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.83rem;
-      line-height: 1.4;
-      margin: 2rem 0;
-    }
-    .interop thead th {
-      font-family: var(--mono);
-      font-size: 0.63rem;
-      letter-spacing: 0.25em;
-      text-transform: uppercase;
-      color: var(--ink-faint);
-      text-align: left;
-      padding: 0.25rem 1.2rem 0.25rem 0;
-      border-bottom: 2px solid var(--ink);
-    }
-    .interop td {
-      padding: 0.3rem 1.2rem 0.3rem 0;
-      border-bottom: 1px solid var(--rule);
-      color: var(--ink-mid);
-      vertical-align: top;
-    }
-    .interop tr:last-child td { border-bottom: none; }
-    .interop td:not(:first-child) {
-      font-family: var(--mono);
-      font-size: 0.79rem;
-    }
-    .interop td:first-child { width: 32%; }
+.tree, .plain { margin: 1.4rem 0; padding: 1rem 1.1rem; background: var(--paper-2); font: .82rem/1.7 var(--mono); overflow-x: auto; max-width: 46rem; color: var(--ink); }
+.plain .tg { color: var(--tag); }
+.plain.wrapped { white-space: pre-wrap; }
+.plain .dim { color: var(--ink-3); }
+.echoline { margin: 1.4rem 0; font: .8rem/1.5 var(--mono); padding: .45rem .8rem; background: var(--white); border-top: 1px solid #8A8A8A; color: var(--ink-2); overflow-x: auto; white-space: nowrap; max-width: 46rem; }
 
-    .same { color: var(--ink-faint); font-style: italic; }
+.points { list-style: none; margin: 1.4rem 0; padding: 0; max-width: var(--prose); }
+.points li { position: relative; padding: .55rem 0 .55rem 1.6rem; border-top: 1px solid var(--rule); color: var(--ink-2); font-size: 1.04rem; line-height: 1.55; }
+.points li:last-child { border-bottom: 1px solid var(--rule); }
+.points li::before { content: ""; position: absolute; left: 0; top: 1.05rem; width: .6rem; height: .6rem; background: var(--sel); border: 1px solid var(--ink); }
 
-    /* ── Repo link ─────────────────────────────────────────────────── */
-    .repo-link {
-      display: inline-block;
-      font-family: var(--mono);
-      font-size: 0.72rem;
-      letter-spacing: 0.06em;
-      color: var(--ink);
-      border: 1px solid var(--ink);
-      padding: 0.35em 0.85em;
-      margin-bottom: 1.8rem;
-      text-decoration: none;
-      transition: background 0.15s, color 0.15s;
-    }
-    .repo-link:hover {
-      background: var(--ink);
-      color: var(--bg);
-    }
-    .repo-link::before {
-      content: '↗  ';
-    }
+.modes { width: 100%; max-width: 46rem; border-collapse: collapse; margin: 1rem 0 0; }
+.modes td { padding: .7rem 1rem .7rem 0; border-top: 1px solid var(--rule); vertical-align: baseline; }
+.modes tr:last-child td { border-bottom: 1px solid var(--rule); }
+.modes td:first-child { font: .8rem/1.4 var(--mono); color: var(--ink); width: 46%; }
+.modes td:last-child { font-size: 1rem; color: var(--ink-2); }
 
-    /* ── TESS badge ────────────────────────────────────────────────── */
-    .tess-badge {
-      display: inline-block;
-      font-family: var(--mono);
-      font-size: 0.65rem;
-      letter-spacing: 0.15em;
-      text-transform: uppercase;
-      background: var(--ink);
-      color: var(--bg);
-      padding: 0.2em 0.7em;
-      margin-bottom: 1.2rem;
-    }
+.opts { font: .8rem/1.8 var(--mono); color: var(--ink-3); max-width: none; }
+.opts code { background: none; padding: 0; color: var(--ink); }
 
-    /* ── Body links ────────────────────────────────────────────────── */
-    section a {
-      color: var(--ink);
-      text-decoration: underline;
-      text-decoration-color: var(--ink-faint);
-      text-underline-offset: 3px;
-    }
-    section a:hover {
-      text-decoration-color: var(--ink);
-    }
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; margin: 2rem 0 2.4rem; border: 1.5px solid var(--ink); background: var(--white); max-width: 50rem; }
+.stats > div { padding: 1.3rem 1.3rem 1.2rem; }
+.stats > div + div { border-left: 1px solid var(--rule); }
+.stats b { display: block; font: 400 clamp(2.4rem, 4.6vw, 3.6rem)/1 var(--display); color: var(--ink); letter-spacing: -.02em; }
+.stats span { display: block; margin-top: .55rem; font: .76rem/1.5 var(--mono); color: var(--ink-3); }
 
-    /* ── Inline color refs ─────────────────────────────────────────── */
-    .c-tag { color: var(--tag-red); font-family: var(--mono); font-size: 0.9em; }
-    .c-kw  { color: var(--kw-green); font-family: var(--mono); font-size: 0.9em; }
+.gkeys { width: 100%; max-width: 34rem; border-collapse: collapse; margin: 1.2rem 0 0; }
+.gkeys td { padding: .5rem 1rem .5rem 0; border-top: 1px solid var(--rule); }
+.gkeys tr:last-child td { border-bottom: 1px solid var(--rule); }
+.gkeys td:first-child { width: 7rem; }
+.gkeys td:nth-child(2) { font: .8rem/1.4 var(--mono); color: var(--ink-3); }
 
-    /* ── Manifesto (dark closing section) ──────────────────────────── */
-    .manifesto {
-      background: var(--dark-bg);
-      border-top: none;
-    }
-    .manifesto .wrap { padding-top: 6rem; padding-bottom: 6rem; }
-    .manifesto .eyebrow { color: var(--dark-mid); }
-    .manifesto .rule-accent { background: var(--dark-faint); }
-    .manifesto h2 { color: var(--dark-ink); }
-    .manifesto p  { color: var(--dark-mid); }
-    .manifesto strong { color: var(--dark-ink); }
-    .manifesto code {
-      background: #2C2920;
-      color: var(--dark-ink);
-    }
-    .manifesto .callout {
-      border-top-color: var(--dark-mid);
-      border-bottom-color: var(--dark-rule);
-    }
-    .manifesto .callout p { color: var(--dark-ink); }
+/* ── Why plain text ─────────────────────────────────────────────────── */
+.dark { background: #121212; color: #E9E7E1; margin-top: clamp(3rem, 6vw, 5rem); }
+.dark .tile, .dark + .tile { border-top: 0; }
+.dark .rail, .dark .rail .fname { color: #A19E96; }
+.dark .rail .no, .dark h2 { color: #F4F2EC; }
+.dark h2 em { color: #A19E96; }
+.dark p { color: #C9C6BE; }
+.dark strong { color: #FFF; }
+.dark code { background: #2A2926; color: #F4F2EC; }
+.dark blockquote.pull { color: #F4F2EC; }
+.dark .tagline { border-top-color: #34322D; }
+.dark .tagline .tg { color: #FF6B5E; }
+.dark .back { color: #A19E96; }
 
-    /* ── Footer ────────────────────────────────────────────────────── */
-    footer {
-      background: var(--bg);
-      border-top: 2px solid var(--ink);
-      padding: 3rem 0 2.5rem;
-    }
-    .footer-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 0;
-    }
-    .footer-card {
-      padding: 1.5rem 2rem 1.5rem 0;
-      border-right: 1px solid var(--rule);
-    }
-    .footer-card + .footer-card {
-      border-right: none;
-      padding: 1.5rem 0 1.5rem 2rem;
-    }
-    .footer-card-name {
-      font-family: var(--serif);
-      font-size: 1.3rem;
-      font-weight: bold;
-      letter-spacing: -0.02em;
-      color: var(--ink);
-      margin-bottom: 0.25rem;
-    }
-    .footer-card-desc {
-      font-family: var(--mono);
-      font-size: 0.68rem;
-      letter-spacing: 0.04em;
-      color: var(--ink-faint);
-      margin-bottom: 1rem;
-    }
-    .footer-card a {
-      font-family: var(--mono);
-      font-size: 0.72rem;
-      color: var(--ink);
-      text-decoration: none;
-      border-bottom: 1px solid var(--ink);
-      padding-bottom: 1px;
-    }
-    .footer-card a:hover { color: var(--accent); border-bottom-color: var(--accent); }
-    .footer-license {
-      margin-top: 2rem;
-      padding-top: 1.2rem;
-      border-top: 1px solid var(--rule);
-      font-family: var(--mono);
-      font-size: 0.63rem;
-      letter-spacing: 0.1em;
-      color: var(--ink-faint);
-      text-transform: uppercase;
-    }
-    @media (max-width: 600px) {
-      .footer-grid { grid-template-columns: 1fr; }
-      .footer-card { border-right: none; border-bottom: 1px solid var(--rule); padding: 1.5rem 0; }
-      .footer-card + .footer-card { border-bottom: none; padding: 1.5rem 0 0; }
-    }
+/* ── Footer ─────────────────────────────────────────────────────────── */
+footer { border-top: 3px double var(--ink); padding: 2.4rem 0 3rem; font: .76rem/1.7 var(--mono); color: var(--ink-3); }
+.foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1.5rem; }
+.foot b { color: var(--ink); font-weight: 700; }
+.foot p { margin: 0; max-width: none; color: inherit; }
 
-    /* ── Screenshots ───────────────────────────────────────────────── */
-    figure.screenshot {
-      margin: 2.5rem 0;
-      border: 1px solid var(--rule);
-      overflow: hidden;
-    }
-    figure.screenshot img {
-      width: 100%;
-      display: block;
-    }
-    figure.screenshot figcaption {
-      background: var(--rule);
-      padding: 0.45rem 1rem;
-      font-family: var(--mono);
-      font-size: 0.68rem;
-      letter-spacing: 0.04em;
-      color: var(--ink-mid);
-    }
+/* ── Motion ─────────────────────────────────────────────────────────── */
+.js .tile .body, .js .tile .rail { transition: opacity .7s ease, transform .7s cubic-bezier(.2,.7,.2,1); }
+.js .tile:not(.in) .body { opacity: 0; transform: translateY(26px); }
+.js .tile:not(.in) .rail { opacity: 0; transform: translateY(12px); }
 
-    /* ── Responsive ────────────────────────────────────────────────── */
-    @media (max-width: 600px) {
-      html { font-size: 16px; }
-      .wm-tiles { font-size: 3.4rem; }
-      .wm-tess  { font-size: 2.1rem; }
-      .wm-amp   { font-size: 1.6rem; }
-      .hero     { padding: 6rem 0 5rem; }
-      section   { padding: 3.5rem 0; }
-      h2        { font-size: 1.6rem; }
-    }
-  </style>
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .js .tile:not(.in) .body, .js .tile:not(.in) .rail { opacity: 1; transform: none; }
+}
+
+/* ── Narrow screens ─────────────────────────────────────────────────── */
+@media (max-width: 900px) {
+  .hero-grid { grid-template-columns: 1fr; align-items: start; }
+  .tile { grid-template-columns: 1fr; }
+  .rail { position: static; display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem 1.2rem; margin-bottom: 1.6rem; }
+  .rail .no { font-size: 3rem; margin: 0; }
+  .anatomy { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  body { font-size: 1.06rem; }
+  .topbar nav { gap: .9rem; }
+  .topbar .ver { display: none; }
+  .line { grid-template-columns: auto 1fr; grid-template-areas: "ts tg" "pv pv"; padding-top: .3rem; padding-bottom: .3rem; }
+  .line .ts { grid-area: ts; } .line .tg { grid-area: tg; text-align: right; } .line .pv { grid-area: pv; }
+  .emacs { box-shadow: 5px 5px 0 var(--ink); }
+  .stats { grid-template-columns: 1fr; }
+  .stats > div + div { border-left: 0; border-top: 1px solid var(--rule); }
+  .keys > div { grid-template-columns: 5.8rem 1fr; }
+}
+@media print {
+  .js .tile .body, .js .tile .rail { opacity: 1 !important; transform: none !important; }
+  .emacs, .wordmark > span, .notefile { box-shadow: none; }
+  .copy, .back { display: none; }
+}
+</style>
 </head>
 <body>
 
-<!-- ── HERO ──────────────────────────────────────────────────────────── -->
+<div class="wrap topbar">
+  <span><b>tiles.el</b> <span class="ver">&nbsp;v0.7 · Emacs 29.1+</span></span>
+  <nav aria-label="Project links">
+    <a href="https://github.com/ctanas/tiles">GitHub</a>
+    <a href="https://melpa.org/#/tiles">MELPA</a>
+    <a href="https://github.com/ctanas/tiles#readme">Manual</a>
+  </nav>
+</div>
+
+<!-- ── Hero ─────────────────────────────────────────────────────────── -->
 <header class="hero">
   <div class="wrap">
-    <p class="hero-eyebrow">Plain-text note-taking for Emacs &amp; desktop</p>
-    <div class="wordmark">
-      <span class="wm-tiles">TILES</span>
-      <span class="wm-amp">&amp;</span>
-      <span class="wm-tess">TESS</span>
-    </div>
-    <p class="hero-statement">Every note is a file. Ideally, just one paragraph.<br>Just paragraphs and tags.<br>And maybe keywords, if you want.</p>
-    <div class="pills">
-      <span class="pill">Plain text</span>
-      <span class="pill">No hierarchy</span>
-      <span class="pill">No backlinks</span>
-      <span class="pill">No graph</span>
-      <span class="pill">Org format</span>
-      <span class="pill">GPL-3.0</span>
+    <h1 class="wordmark"><span class="sr">TILES</span><span style="--i:0;--r:-2.2deg" aria-hidden="true">T</span><span style="--i:1;--r:1.4deg" aria-hidden="true">I</span><span style="--i:2;--r:-.8deg" aria-hidden="true">L</span><span style="--i:3;--r:2deg" aria-hidden="true">E</span><span style="--i:4;--r:-1.5deg" aria-hidden="true">S</span></h1>
+    <p class="expansion"><span class="ast">*</span><b>T</b><span class="ast">*</span>agged <span class="ast">*</span><b>I</b><span class="ast">*</span>nstant <span class="ast">*</span><b>L</b><span class="ast">*</span>ightweight <span class="ast">*</span><b>E</b><span class="ast">*</span>macs <span class="ast">*</span><b>S</b><span class="ast">*</span>nippets</p>
+
+    <div class="hero-grid">
+      <p class="statement">One paragraph. One&nbsp;file. No&nbsp;title.<br><em>Tags and</em> <span class="kwd"><span class="ast">*</span>keywords<span class="ast">*</span></span> <em>find it again.</em></p>
+      <div>
+        <p class="lede">TILES is an Emacs package for quick notes. Each note, a <em>tile</em>, is a single Org paragraph in its own file, named after the second you wrote it and tagged on its last line. There is no hierarchy to keep up and no title to invent: write the thought, tag it, and let the dashboard and the search bring it back.</p>
+        <div class="cta">
+          <span class="install-chip"><span><span class="p">M-x</span> package-install <span class="p">RET</span> tiles</span><button class="copy" type="button" data-copy="M-x package-install RET tiles" aria-label="Copy the install command">copy</button></span>
+          <a class="btn" href="#install">Install</a>
+          <a class="btn" href="https://github.com/ctanas/tiles">GitHub ↗</a>
+        </div>
+        <p class="facts"><span>v0.7</span><span>one file</span><span>no dependencies</span><span>GPL-3.0-or-later</span></p>
+      </div>
     </div>
   </div>
 </header>
 
-
-<!-- ── CORE CONCEPT ──────────────────────────────────────────────────── -->
-<section>
-  <div class="wrap">
-    <p class="eyebrow">Core Concept</p>
-    <div class="rule-accent"></div>
-    <h2>Notes are paragraphs, not documents</h2>
-
-    <p>Most note-taking systems ask you to <em>file</em> things. Before you can write a note, you need to decide what it belongs to: which notebook, which folder, which page, which parent node. That decision is often wrong, and it costs time you did not have when the thought arrived.</p>
-
-    <p>TILES and TESS ask you to make no such decision. Each note is a single paragraph — one idea, one observation, one moment of thinking — stored as its own <code>.org</code> file. The filename is a timestamp. The last line is a list of tags. Any <strong>bold word</strong> in the text becomes a searchable keyword. That is the complete system.</p>
-
-    <p>You retrieve notes by what they are <em>about</em>, not by where you put them. Tags give you broad categories. Keywords give you fine-grained content retrieval. A note about the economics of rocket reusability sits in no folder; it is found by searching <span class="c-kw">launch costs</span> or filtering by <span class="c-tag">aerospace</span>.</p>
-
-    <div class="callout">
-      <p>"You do not need to decide where a note belongs before you can write it."</p>
+<!-- ── Contents, as a TILES dashboard ───────────────────────────────── -->
+<div class="wrap">
+  <p class="dash-hint">This page, as a TILES dashboard: click a line, or use <kbd>n</kbd> <kbd>p</kbd> and <kbd>RET</kbd>.</p>
+  <nav class="emacs" id="contents" aria-label="Contents">
+    <div class="buf">
+      <p class="dash-title"><b><span class="ast">*</span>T<span class="ast">*</span>agged <span class="ast">*</span>I<span class="ast">*</span>nstant <span class="ast">*</span>L<span class="ast">*</span>ightweight <span class="ast">*</span>E<span class="ast">*</span>macs <span class="ast">*</span>S<span class="ast">*</span>nippets</b> (TILES), v0.7 | 12 notes | loaded in <span id="loadtime">0.000s</span></p>
+      <hr class="dbl">
+      <p class="dash-keys">[n] next, [p] previous, [RET] open, [g] back here from anywhere on the page</p>
+      <p class="dash-status"><span id="moon"></span><span id="moon-sep"></span>showing 12/12, sorted by hand (M-up/M-down)</p>
+      <hr class="sgl">
+      <ol class="lines">
+        <li style="--i:0"><a class="line sel" href="#idea" data-echo="01 · Notes are paragraphs, not documents"><time class="ts" datetime="2026-02-07T10:37:00">2026-02-07 10:37</time><span class="pv">Notes are paragraphs, not documents: you never decide where a thought belongs before you can write it down.</span><span class="tg">idea/why</span></a></li>
+        <li style="--i:1"><a class="line" href="#format" data-echo="02 · One thought, one file: the note format"><time class="ts" datetime="2026-02-07T10:37:12">2026-02-07 10:37</time><span class="pv">A tile is a plain Org file named after the second it was written: a paragraph, a blank line, a line of tags.</span><span class="tg">format/basics</span></a></li>
+        <li style="--i:2"><a class="line" href="#dashboard" data-echo="03 · The dashboard"><time class="ts" datetime="2026-02-10T11:52:00">2026-02-10 11:52</time><span class="pv">C-c m m lists every note newest-first, with colour-coded timestamps, one-line previews and tags in red.</span><span class="tg">dashboard/keys</span></a></li>
+        <li style="--i:3"><a class="line" href="#search" data-echo="04 · Search, stitched views, tag and keyword lists"><time class="ts" datetime="2026-06-03T17:48:00">2026-06-03 17:48</time><span class="pv">Tags and bold keywords are the whole search language: / means AND, a space means OR, ! means NOT.</span><span class="tg">search/stitch</span></a></li>
+        <li style="--i:4"><a class="line" href="#capture" data-echo="05 · Capture, focus mode and tag modes"><time class="ts" datetime="2026-03-10T22:07:00">2026-03-10 22:07</time><span class="pv">C-c m n opens a capture buffer in focus mode; C-c m q and C-c m y capture straight from the minibuffer.</span><span class="tg">capture/focus/tags</span></a></li>
+        <li style="--i:5"><a class="line" href="#private" data-echo="06 · Private paragraphs and references from DOIs"><time class="ts" datetime="2026-02-09T09:29:00">2026-02-09 09:29</time><span class="pv">Paragraphs that start with &amp;&amp; stay in the file, but out of previews, searches, stitched views and exports.</span><span class="tg">private/doi</span></a></li>
+        <li style="--i:6"><a class="line" href="#similar" data-echo="07 · Similar notes"><time class="ts" datetime="2026-06-02T13:50:00">2026-06-02 13:50</time><span class="pv">Press m in a read-only note and the five notes closest to it appear below it, ranked by TF-IDF.</span><span class="tg">similar</span></a></li>
+        <li style="--i:7"><a class="line" href="#archive" data-echo="08 · Keep the pages you link to (optional)"><time class="ts" datetime="2026-11-25T10:06:00">2026-11-25 10:06</time><span class="pv">Optionally, every web page a note links to is saved as a WARC file next to it, and opens in a built-in viewer.</span><span class="tg">archive/warc</span></a></li>
+        <li style="--i:8"><a class="line" href="#attach" data-echo="09 · Attach files to a note"><time class="ts" datetime="2026-11-25T11:00:00">2026-11-25 11:00</time><span class="pv">PDFs, images, anything: files attached to a note live in attach/, listed below the note, never inside it.</span><span class="tg">attach/files</span></a></li>
+        <li style="--i:9"><a class="line" href="#dblocks" data-echo="10 · Notes inside other documents: Org dynamic blocks"><time class="ts" datetime="2026-02-07T10:37:31">2026-02-07 10:37</time><span class="pv">Two Org dynamic blocks put lists of notes, or the notes themselves, into any Org document you export.</span><span class="tg">org/dblocks</span></a></li>
+        <li style="--i:10"><a class="line" href="#speed" data-echo="11 · Fast with thousands of notes"><time class="ts" datetime="2026-12-02T17:09:00">2026-12-02 17:09</time><span class="pv">A saved cache, a reverse index and file watches; thousands of notes, read in the background at startup.</span><span class="tg">cache/index</span></a></li>
+        <li style="--i:11"><a class="line" href="#install" data-echo="12 · Install"><time class="ts" datetime="2026-12-07T13:24:00">2026-12-07 13:24</time><span class="pv">On MELPA. A single file, with no dependencies beyond Emacs 29.1 and the Org that comes with it.</span><span class="tg">install/v0.7</span></a></li>
+      </ol>
     </div>
+    <div class="modeline" aria-hidden="true"><span>U:%*-</span><b>*Tiles Notes*</b><span>Top</span><span id="ml-line">L7</span><span>(Tiles-Notes)</span></div>
+    <div class="echo" id="echo" aria-live="polite">01 · Notes are paragraphs, not documents</div>
+  </nav>
+</div>
 
-    <p>The vault is a directory of plain files. Sync it with any tool. Version it with <code>git</code>. Open it in Finder, grep through it in the terminal, edit a file in any text editor. Nothing breaks. Nothing needs to be migrated.</p>
+<main>
+
+<!-- 01 ─────────────────────────────────────────────────────────────── -->
+<section class="wrap tile" id="idea">
+  <div class="rail"><span class="no">01</span><span class="fname">T20260207103700.org</span><time class="ts" datetime="2026-02-07T10:37:00">2026-02-07 10:37</time></div>
+  <div class="body">
+    <h2>Notes are <em>paragraphs</em>, not documents</h2>
+    <p>Most note-taking systems ask you to <em>file</em> things. Before you can write, you have to decide what the note belongs to: which notebook, which folder, which page, which parent. That decision is often wrong, and it costs time you did not have when the thought arrived.</p>
+    <p>TILES asks for no such decision. Each note is one paragraph in its own Org file, named after the moment you wrote it. There is no title to invent. The last line holds the tags, and any word you make <strong>bold</strong> becomes a keyword. You find notes again by what they are about, not by where you put them.</p>
+    <blockquote class="pull">You do not need to decide where a note belongs before you can write it.</blockquote>
+    <p>The notes are a folder of plain files. Sync it with anything, version it with <code>git</code>, grep it from a terminal, open a note in any editor. Nothing breaks, and nothing ever needs migrating.</p>
+    <ul class="nots" aria-label="What TILES leaves out">
+      <li><s>titles</s></li><li><s>folders to choose</s></li><li><s>backlinks</s></li><li><s>graphs</s></li><li><s>a database</s></li><li><s>dependencies</s></li><li class="yes">plain Org files</li>
+    </ul>
+    <div class="tagline"><span class="tg">idea/why</span><a class="back" href="#contents">↑ dashboard</a></div>
   </div>
 </section>
 
+<!-- 02 ─────────────────────────────────────────────────────────────── -->
+<section class="wrap tile" id="format">
+  <div class="rail"><span class="no">02</span><span class="fname">T20260207103712.org</span><time class="ts" datetime="2026-02-07T10:37:12">2026-02-07 10:37</time></div>
+  <div class="body">
+    <h2>One thought, one file</h2>
+    <p>A tile is a plain <code>.org</code> file called <code>TYYYYMMDDHHMMSS.org</code>, after the second it was created, so two notes written in the same minute never collide. Inside: the paragraph, a blank line, and the tags.</p>
+    <div class="anatomy">
+      <figure class="notefile">
+        <div class="nf-bar"><span>~/notes/tiles/2026/02/</span><b>T20260206081250.org</b></div>
+<pre class="nf-body">The Mars Sample Return (<span class="k"><span class="ast">*</span>MSR<span class="ast">*</span></span>) mission involved<i class="mk">1</i>
+a collaboration between <span class="k"><span class="ast">*</span>NASA<span class="ast">*</span></span> and <span class="k"><span class="ast">*</span>ESA<span class="ast">*</span></span> to
+retrieve samples collected by the <span class="k"><span class="ast">*</span>Perseverance<span class="ast">*</span></span>
+rover<span class="fn">[fn:: Launched in July 2020]</span>.<i class="mk">2</i>
 
-<!-- ── NOTE FORMAT ───────────────────────────────────────────────────── -->
-<section>
-  <div class="wrap">
-    <p class="eyebrow">Note Format</p>
-    <div class="rule-accent"></div>
-    <h2>One file, one thought</h2>
+<span class="prv">&amp;&amp; Double-check the timeline with the ESA
+press release from January.</span><i class="mk">3</i>
 
-    <p>A tile is a plain <code>.org</code> file. The name encodes when it was written. The structure has three parts: content, an optional blank line, and a tag line.</p>
-
-    <div class="note-file">
-      <div class="note-file-bar">
-        <span>T20260604143022.org</span>
-        <span>vault/</span>
-      </div>
-      <div class="note-file-body">The <span class="n-kw">*Falcon 9*</span> booster recovery program changed the economics of <span class="n-kw">*launch costs*</span> more than any single engineering advance. Reusability meant the marginal cost of a launch fell below what <span class="n-kw">*expendable rockets*</span> could ever reach structurally.
-<span class="n-prv">&amp;&amp; first heard this framing from a Berger piece — revisit for source</span>
-
-<span class="n-tag">aerospace/economics/spacex</span></div>
+<span class="tg">space/mars</span><i class="mk">4</i></pre>
+      </figure>
+      <ol class="legend">
+        <li><strong>Bold words are keywords</strong>: here MSR, NASA, ESA and Perseverance. Hyphens count as spaces, so <code>*Falcon-9*</code> and <code>*Falcon 9*</code> are the same keyword; the note itself is never rewritten.</li>
+        <li><strong>Org markup works as usual</strong>: <code>/italic/</code>, <code>[[links]]</code>, and inline footnotes, which previews leave out.</li>
+        <li><strong>A paragraph starting with <code>&amp;&amp;</code> is private</strong>: kept in the file, hidden almost everywhere (<a href="#private">see below</a>).</li>
+        <li><strong>The last non-empty line is always the tag line</strong>, tags separated by <code>/</code>. Tags are required by default; <a href="#capture"><code>tiles-tag-mode</code></a> can relax or restrict them.</li>
+      </ol>
     </div>
-
-    <p>The <span class="c-kw">bold phrases</span> — <code>*Falcon 9*</code>, <code>*launch costs*</code>, <code>*expendable rockets*</code> — are extracted as searchable keywords. Hyphens in bold phrases normalize to spaces at match time, so <code>*Falcon-9*</code> and <code>*Falcon 9*</code> are the same keyword. The note itself is never modified by this process.</p>
-
-    <p>Lines beginning with <code>&amp;&amp;</code> are <strong>private paragraphs</strong>: present in the file, stripped from all previews, search panels, stitched views, and exports. Useful for source notes, personal context, or reminders you do not want surfaced in results.</p>
-
-    <p>The <span class="c-tag">tag line</span> is always the last non-empty line, slash-separated. Tags are free-form strings — there is no tag registry, no hierarchy, no required structure.</p>
+    <p>Several paragraphs in one note work, but they are not in the spirit of TILES. Notes are read from <code>tiles-directory</code> and every folder below it, so any layout works. <code>tiles-year-subfolders</code> saves new notes in <code>YYYY/</code>, or with a template such as <code>"%Y/%m"</code> in <code>YYYY/MM/</code>, and moves a note when you change its date.</p>
+    <div class="tagline"><span class="tg">format/basics</span><a class="back" href="#contents">↑ dashboard</a></div>
   </div>
 </section>
 
+<!-- 03 ─────────────────────────────────────────────────────────────── -->
+<section class="wrap tile" id="dashboard">
+  <div class="rail"><span class="no">03</span><span class="fname">T20260210115200.org</span><time class="ts" datetime="2026-02-10T11:52:00">2026-02-10 11:52</time></div>
+  <div class="body">
+    <h2>A bird's-eye view of <em>everything</em></h2>
+    <p><kbd>C-c m m</kbd> opens the dashboard: every note, newest first, one line each. Timestamps are green for today, dark green for the last two weeks and grey before that; the selected line is Lufthansa yellow. The header counts the notes, says how long they took to load, and how many days are left until the next New or Full Moon.</p>
+    <p><kbd>SPC</kbd> opens the note under the cursor in a split that follows you as you move. <kbd>TAB</kbd> expands a line in place, showing its private paragraphs, keywords, size and attached files. Notes come fifty to a page; <kbd>+</kbd> loads more.</p>
+    <figure class="shot big">
+      <div class="frame"><img src="tiles-dashboard.png" width="2880" height="1800" loading="lazy" alt="The TILES dashboard in Emacs: a header with key bindings and the moon phase, then one line per note with a green timestamp, a preview and red tags; the first line is highlighted in yellow."></div>
+      <figcaption><b>The dashboard in daily use:</b> 275 notes, fifty per page (the author's notes are in Romanian).</figcaption>
+    </figure>
+    <dl class="keys">
+      <div><dt><kbd>n</kbd> <kbd>p</kbd></dt><dd>Next / previous note</dd></div>
+      <div><dt><kbd>SPC</kbd></dt><dd>Preview split that follows the cursor</dd></div>
+      <div><dt><kbd>RET</kbd></dt><dd>Open the note</dd></div>
+      <div><dt><kbd>M-RET</kbd></dt><dd>Open it read-only</dd></div>
+      <div><dt><kbd>TAB</kbd></dt><dd>Expand: private text, keywords, stats</dd></div>
+      <div><dt><kbd>t</kbd> <kbd>k</kbd></dt><dd>Filter by tag / keyword</dd></div>
+      <div><dt><kbd>F</kbd></dt><dd>Hide notes with these tags</dd></div>
+      <div><dt><kbd>c</kbd> <kbd>C</kbd></dt><dd>Clear the filter / the exclusion</dd></div>
+      <div><dt><kbd>T</kbd> <kbd>K</kbd></dt><dd>List all tags / keywords</dd></div>
+      <div><dt><kbd>0</kbd></dt><dd>Stitch the notes shown into one buffer</dd></div>
+      <div><dt><kbd>l</kbd></dt><dd>New note</dd></div>
+      <div><dt><kbd>w</kbd> <kbd>W</kbd></dt><dd>Copy the note, with markup / as plain text</dd></div>
+      <div><dt><kbd>a</kbd></dt><dd>Attach a file to the note</dd></div>
+      <div><dt><kbd>u</kbd></dt><dd>Touch: move the note to now</dd></div>
+      <div><dt><kbd>d</kbd> <kbd>D</kbd></dt><dd>Change its date / delete it</dd></div>
+      <div><dt><kbd>M-↑</kbd> <kbd>M-↓</kbd></dt><dd>Reorder by hand</dd></div>
+      <div><dt><kbd>f</kbd></dt><dd>Plain or formatted previews</dd></div>
+      <div><dt><kbd>g</kbd> <kbd>G</kbd></dt><dd>Refresh / re-read every note</dd></div>
+    </dl>
+    <div class="tagline"><span class="tg">dashboard/keys</span><a class="back" href="#contents">↑ dashboard</a></div>
+  </div>
+</section>
 
-<!-- ── TILES ─────────────────────────────────────────────────────────── -->
-<section>
-  <div class="wrap">
-    <p class="eyebrow">TILES — Emacs Package</p>
-    <div class="rule-accent"></div>
-    <h2>The Emacs interface</h2>
-    <a class="repo-link" href="https://github.com/ctanas/tiles">github.com/ctanas/tiles</a>
-    <p style="font-family: var(--mono); font-size: 0.75rem; letter-spacing: 0.08em; color: var(--ink-faint); margin-bottom: 1.8rem; margin-top: -0.8rem;"><strong style="color: var(--ink-mid);">T</strong>agged <strong style="color: var(--ink-mid);">I</strong>nstant <strong style="color: var(--ink-mid);">L</strong>ightweight <strong style="color: var(--ink-mid);">E</strong>macs <strong style="color: var(--ink-mid);">S</strong>nippets</p>
+<!-- 04 ─────────────────────────────────────────────────────────────── -->
+<section class="wrap tile" id="search">
+  <div class="rail"><span class="no">04</span><span class="fname">T20260603174800.org</span><time class="ts" datetime="2026-06-03T17:48:00">2026-06-03 17:48</time></div>
+  <div class="body">
+    <h2>Search by what a note is <em>about</em></h2>
+    <p><kbd>C-c m t</kbd> searches tags and <kbd>C-c m k</kbd> keywords. Both use one small grammar, which also works in the dashboard filters and the dynamic blocks.</p>
+    <div class="grammar">
+      <table>
+        <caption>Tags</caption>
+        <tr><td>space<span class="op">/</span>mars</td><td>both tags</td></tr>
+        <tr><td>mars<span class="op">&nbsp;</span>luna</td><td>either tag</td></tr>
+        <tr><td>space<span class="op">/</span>mars<span class="op">&nbsp;</span>misc</td><td>(space and mars) or misc</td></tr>
+      </table>
+      <table>
+        <caption>Keywords</caption>
+        <tr><td>NASA<span class="op">/</span>ESA</td><td>both keywords</td></tr>
+        <tr><td>NASA<span class="op">/!</span>ESA</td><td>NASA, but not ESA</td></tr>
+        <tr><td>Falcon-9<span class="op">&nbsp;</span>Starship</td><td>either; the hyphen stands for a space</td></tr>
+      </table>
+    </div>
+    <p>Results open in two panels: the matching notes above, the note under the cursor below. <kbd>SPC</kbd> <strong>stitches</strong> them into one flowing Org buffer, newest first, without tag lines or private paragraphs, ready to read as continuous prose or to copy into a newsletter. <kbd>RET</kbd> anywhere in it opens the note that part came from.</p>
+    <p><kbd>T</kbd> and <kbd>K</kbd> list every tag and keyword with how often it is used, sorted by name or by count. <kbd>RET</kbd> filters the dashboard by one, and <kbd>R</kbd> renames it in every note.</p>
+    <div class="tagline"><span class="tg">search/stitch</span><a class="back" href="#contents">↑ dashboard</a></div>
+  </div>
+</section>
 
-    <p>TILES is a single-file Emacs Lisp package (<code>tiles.el</code>). No build system, no external dependencies beyond Emacs itself and the built-in <code>org</code>, <code>lunar</code>, and <code>filenotify</code> libraries. Install it by loading the file; evaluate the buffer to test changes.</p>
-
-    <p>Notes are stored in <code>~/notes/tiles/</code> by default and loaded recursively, so you can arrange files in subdirectories freely — or let them all sit flat. Year-based subfolders are opt-in (<code>tiles-year-subfolders</code>).</p>
-
-    <h3>Dashboard</h3>
-    <p>The dashboard (<code>C-c m m</code>) lists all notes newest-first. Timestamps are color-coded by age: today in green, recent in muted green, older in gray. Each line shows a one-line preview stripped of org markup. The header shows a moon phase countdown (days to next new or full moon) and any active filter state.</p>
-
-    <table class="kb">
-      <thead>
-        <tr><th style="width:14ch">Key</th><th>Action</th></tr>
-      </thead>
-      <tbody>
-        <tr><td class="key">n &nbsp;/&nbsp; p</td><td>Next / previous note</td></tr>
-        <tr><td class="key">SPC</td><td>Open preview split; updates automatically as you navigate</td></tr>
-        <tr><td class="key">RET</td><td>Open note for editing</td></tr>
-        <tr><td class="key">M-RET</td><td>Open read-only; <code>m</code> appends similar notes inline</td></tr>
-        <tr><td class="key">TAB</td><td>Expand: show private paragraphs, keywords, file stats</td></tr>
-        <tr><td class="key">t &nbsp;/&nbsp; k</td><td>Filter by tag / keyword</td></tr>
-        <tr><td class="key">F</td><td>Exclude notes with a given tag</td></tr>
-        <tr><td class="key">T &nbsp;/&nbsp; K</td><td>Browse all tags / keywords with counts</td></tr>
-        <tr><td class="key">0</td><td>Stitch displayed notes into a single org buffer</td></tr>
-        <tr><td class="key">l</td><td>New note (opens in focus mode)</td></tr>
-        <tr><td class="key">w &nbsp;/&nbsp; W</td><td>Copy note to clipboard — <code>w</code> preserves org markup; <code>W</code> strips it to plain text</td></tr>
-        <tr><td class="key">u</td><td>Touch — rename file to current timestamp</td></tr>
-        <tr><td class="key">d &nbsp;/&nbsp; D</td><td>Rename date / Delete note</td></tr>
-        <tr><td class="key">g</td><td>Refresh dashboard (preserves selection)</td></tr>
-      </tbody>
+<!-- 05 ─────────────────────────────────────────────────────────────── -->
+<section class="wrap tile" id="capture">
+  <div class="rail"><span class="no">05</span><span class="fname">T20260310220700.org</span><time class="ts" datetime="2026-03-10T22:07:00">2026-03-10 22:07</time></div>
+  <div class="body">
+    <h2>Capture without <em>friction</em></h2>
+    <p><kbd>C-c m n</kbd> opens a capture buffer. Write the paragraph, leave a blank line, add the tags; <kbd>C-c C-c</kbd> saves and <kbd>C-c C-k</kbd> throws it away. The buffer opens in <strong>focus mode</strong>: the text centred at about 80 characters and soft-wrapped, with nothing around it. Forget the tags and TILES asks for them; in the capture buffer, <kbd>C-c m t</kbd> completes one at point.</p>
+    <p>For a thought you don't want to lose while doing something else, <kbd>C-c m q</kbd> asks for the text and the tags in the minibuffer, and <kbd>C-c m y</kbd> does the same starting from the clipboard.</p>
+    <figure class="shot">
+      <div class="frame"><img src="img/note-focus.png" width="1640" height="460" loading="lazy" alt="A note open in Emacs focus mode: a paragraph about a Falcon 9 launch with bold keywords, then the tag line b225/lx2026/falcon9 in red."></div>
+      <figcaption><b>A note in focus mode:</b> keywords in bold, the tag line in red.</figcaption>
+    </figure>
+    <h3>Tags, your way</h3>
+    <p><code>tiles-tag-mode</code> decides how strict tags are, everywhere at once: capture, search, filters and renaming.</p>
+    <table class="modes">
+      <tr><td>'unrestricted</td><td>Any tag goes. The default.</td></tr>
+      <tr><td>'inhibit</td><td>No tags at all: a keywords-only workflow.</td></tr>
+      <tr><td>("work" "idea" "journal")</td><td>Only these tags, offered with completion.</td></tr>
+      <tr><td>(required-one-of "work" (regexp "y20[0-9][0-9]"))</td><td>Any tags, as long as one of these is there; patterns allowed.</td></tr>
     </table>
-
-    <figure class="screenshot">
-      <img src="tiles-dashboard.png" alt="TILES dashboard in Emacs showing notes listed newest-first with green timestamps and red tags">
-      <figcaption>TILES dashboard — 275 notes, filtered to 50 per page. Yellow line = selected note.</figcaption>
-    </figure>
-
-    <h3>Capture</h3>
-    <p>New notes open in a capture minor mode over org-mode. Write freely; <code>C-c C-c</code> saves, <code>C-c C-k</code> cancels. The file is named from the current timestamp. Focus mode centers the buffer at ~80 characters with soft word-wrap.</p>
-    <p>For notes you want to record without breaking flow: <code>C-c m q</code> prompts in the minibuffer, <code>C-c m y</code> pre-fills content from the clipboard. Both bypass the full buffer entirely.</p>
-
-    <figure class="screenshot">
-      <img src="tiles-note.png" alt="A single TILES note open in Emacs focus mode, showing content and red tag line">
-      <figcaption>A note open in focus mode — centered at ~80 characters, tag line in red.</figcaption>
-    </figure>
-
-    <h3>Search</h3>
-    <p>Tag and keyword search both operate against a persistent reverse index built at startup — O(matching files), not a linear scan. The query grammar is compact:</p>
-
-    <div class="qblock">
-      <div class="qlabel">Tag search</div>
-      <div class="qline">aerospace</div>
-      <div class="qcomment">   — notes tagged aerospace</div>
-      <div class="qline">aerospace spacex</div>
-      <div class="qcomment">   — tagged aerospace OR spacex</div>
-      <div class="qline">aerospace/economics</div>
-      <div class="qcomment">   — tagged aerospace AND economics</div>
-    </div>
-
-    <div class="qblock">
-      <div class="qlabel">Keyword search</div>
-      <div class="qline">launch costs</div>
-      <div class="qcomment">   — contains keyword "launch costs"</div>
-      <div class="qline">launch costs/reusability</div>
-      <div class="qcomment">   — contains both keywords (AND)</div>
-      <div class="qline">falcon 9 !expendable</div>
-      <div class="qcomment">   — contains "falcon 9", excludes "expendable"</div>
-    </div>
-
-    <p>Results open in a two-panel view — navigable file list on top, live org preview below. <code>SPC</code> switches to a stitched view: all matching note contents concatenated in a single scrollable org buffer, tag lines and private paragraphs removed.</p>
-
-    <h3>Similar notes</h3>
-    <p>From any note open read-only (<code>M-RET</code> from the dashboard), pressing <code>m</code> appends the top-5 most similar notes inline. Similarity is TF-IDF over content tokens; bold keywords in the target note receive a 3× weight boost. Pressing <code>m</code> again hides the block.</p>
-
-    <h3>Tag and keyword lists</h3>
-    <p><code>T</code> and <code>K</code> in the dashboard open browsable lists of all tags or keywords with occurrence counts. Both support sorting by alphabet or frequency. <code>R</code> renames the tag or keyword under point across all matching files in the vault.</p>
+    <div class="tagline"><span class="tg">capture/focus/tags</span><a class="back" href="#contents">↑ dashboard</a></div>
   </div>
 </section>
 
-
-<!-- ── TESS ───────────────────────────────────────────────────────────── -->
-<section>
-  <div class="wrap">
-    <p class="eyebrow">TESS — Electron Companion</p>
-    <div class="rule-accent"></div>
-    <span class="tess-badge">Temporal Entry Stitch System</span>
-    <h2>The desktop GUI</h2>
-    <a class="repo-link" href="https://github.com/ctanas/tess">github.com/ctanas/tess</a>
-
-    <p>You don't use Emacs? Maybe you find it intimidating, or you're one of those people that uses <em>the other editor</em>? TESS is a small, fast Electron desktop application for the same vault format. It is not a port of TILES — it is a different entry point to the same files, designed for when you want a native window rather than an editor extension.</p>
-
-    <figure class="screenshot">
-      <img src="tess-screenshot.png" alt="TESS desktop app showing a card grid of notes with a capture box at the top">
-      <figcaption>TESS — card grid view, capture box at top, tag-filtered pages.</figcaption>
+<!-- 06 ─────────────────────────────────────────────────────────────── -->
+<section class="wrap tile" id="private">
+  <div class="rail"><span class="no">06</span><span class="fname">T20260209092900.org</span><time class="ts" datetime="2026-02-09T09:29:00">2026-02-09 09:29</time></div>
+  <div class="body">
+    <h2>Private paragraphs, and <em>references from DOIs</em></h2>
+    <p>A paragraph that starts with <code>&amp;&amp;</code> is private. It stays in the file, so its bold words are still keywords, but it never shows in previews, search panels, stitched views, dynamic blocks or exports. Only two places show it: the note itself, and its line in the dashboard expanded with <kbd>TAB</kbd>. With formatted previews on, a red <span class="tg mono">&amp;</span> marks the notes that have one.</p>
+    <p><span class="chip new">New in 0.7</span>That makes it the natural home for sources. <code>M-x tiles-attach-doi</code> asks for a DOI (bare, as <code>doi:…</code>, or as a doi.org link; the one in the clipboard is offered), fetches its reference from doi.org, and adds both to the note as a private paragraph:</p>
+<pre class="plain wrapped"><span class="dim">&amp;&amp; doi:10.1038/nature12373
+Kucsko, G., Maurer, P. C., Yao, N. Y., Kubo, M., Noh, H. J., Lo, P. K., Park, H., &amp; Lukin, M. D. (2013). Nanometre-scale thermometry in a living cell. Nature, 500(7460), 54–58.</span></pre>
+    <figure class="shot">
+      <div class="frame"><img src="img/note-meta.png" width="1640" height="1140" loading="lazy" alt="A note about an asteroid that shares Venus's orbit, followed by a private paragraph with a DOI link and the paper's reference, the tag line in red, and below it two URL lines and a FILE line."></div>
+      <figcaption><b>A note with its source in a private paragraph.</b> Below the tag line, shown by TILES but never saved in the note: the pages it links to, archived, and an attached PDF.</figcaption>
     </figure>
-
-    <p>Open your vault in TESS in the morning. Capture notes in TILES during an Emacs session in the afternoon. Sync the vault with <code>rsync</code> or <code>git</code> in between. The vault is indifferent to which tool last touched it.</p>
-
-    <p>TESS recognizes the same <code>&amp;&amp;</code> private-paragraph convention, the same slash-delimited tag line, and the same <code>*bold*</code> keyword extraction. It additionally supports <code>.md</code> and <code>.txt</code> extensions alongside <code>.org</code>. Fonts can be loaded from a local <code>fonts/</code> directory or from system-installed fonts, switchable in Settings.</p>
-
-    <p>TESS ships source only — no prebuilt binaries in the repository. Build locally:</p>
-
-    <div class="qblock">
-      <div class="qline">npm install &amp;&amp; npm start</div>
-      <div class="qcomment">   — run from source</div>
-      <div class="qline">npm run dist</div>
-      <div class="qcomment">   — build macOS .dmg</div>
-      <div class="qline">npm run dist:win</div>
-      <div class="qcomment">   — build Windows portable .exe</div>
-    </div>
-
-    <p>On first run, use <strong>File → Open Vault…</strong> to point TESS at your tiles directory.</p>
+    <div class="tagline"><span class="tg">private/doi</span><a class="back" href="#contents">↑ dashboard</a></div>
   </div>
 </section>
 
+<!-- 07 ─────────────────────────────────────────────────────────────── -->
+<section class="wrap tile" id="similar">
+  <div class="rail"><span class="no">07</span><span class="fname">T20260602135000.org</span><time class="ts" datetime="2026-06-02T13:50:00">2026-06-02 13:50</time></div>
+  <div class="body">
+    <h2>Notes that <em>resemble</em> each other</h2>
+    <p>Open a note read-only (<kbd>M-RET</kbd> in the dashboard) and press <kbd>m</kbd>: the five notes most like it are added below it; <kbd>m</kbd> again hides them. Similarity is TF-IDF over the words the notes share. Words that are keywords in the current note count three times as much, and common words weigh little by themselves, so there is no stop-word list to maintain.</p>
+    <p class="opts"><code>tiles-similar-count</code> 5 · <code>tiles-similar-keyword-weight</code> 3.0 · <code>tiles-similar-min-token-length</code> 3</p>
+    <div class="tagline"><span class="tg">similar</span><a class="back" href="#contents">↑ dashboard</a></div>
+  </div>
+</section>
 
-<!-- ── INTEROP TABLE ─────────────────────────────────────────────────── -->
-<section>
-  <div class="wrap">
-    <p class="eyebrow">Interoperability</p>
-    <div class="rule-accent"></div>
-    <h2>One vault, two tools</h2>
-    <p>The on-disk format is the contract. Both tools implement it identically; everything else is a difference of environment and interface.</p>
+<!-- 08 ─────────────────────────────────────────────────────────────── -->
+<section class="wrap tile" id="archive">
+  <div class="rail"><span class="no">08</span><span class="fname">T20261125100600.org</span><time class="ts" datetime="2026-11-25T10:06:00">2026-11-25 10:06</time></div>
+  <div class="body">
+    <h2>Keep the pages <em>you link to</em></h2>
+    <p><span class="chip opt">Optional · off by default</span></p>
+    <p>Links rot. With archiving on, saving a note downloads every web page it links to, in the background, and keeps it next to your notes as a standard WARC file, one per link, named after the note. When you open the note, its archives are listed below the tag line. <kbd>RET</kbd> on one shows the page as it was, in a reading view: the title and the text, without menus, sidebars and cookie notices (<kbd>R</kbd> shows the whole page). Scripts and remote content are removed first, so reading an archive never touches the network.</p>
+    <div class="src">
+      <div class="meta">#+begin_src emacs-lisp</div>
+<pre><code>(<span class="f-k">setq</span> tiles-archive-urls <span class="f-c">t</span>)
+(<span class="f-k">setq</span> tiles-archive-exclude-hosts '(<span class="f-s">"example.com"</span>))   <span class="f-d">; optional</span>
+(<span class="f-k">setq</span> tiles-archive-exclude-file-types '(<span class="f-s">"pdf"</span>))    <span class="f-d">; optional</span></code></pre>
+      <div class="meta end">#+end_src</div>
+      <button class="copy" type="button" data-copy="(setq tiles-archive-urls t)">copy</button>
+    </div>
+<pre class="tree">tiles/
+├── 2026/09/T20260924101500.org
+└── warc/2026/09/
+    ├── T20260924101500a.warc.gz
+    └── T20260924101500b.warc.gz</pre>
+    <p>When the links of a note are done, the echo area sums them up:</p>
+    <div class="echoline">Tiles: note 2026-09-24 10:15: 3 of 4 links archived; not archived: www.science.org (403)</div>
+    <figure class="shot">
+      <div class="frame"><img src="img/note-archived.png" width="1640" height="590" loading="lazy" alt="A note about a Cygnus capsule with a link, the tag line b237/orbit/iss in red, and below it a grey line starting with URL: and the archived page's address."></div>
+      <figcaption><b>A note and, below its tag line, the page it links to, archived.</b> The list is not part of the file.</figcaption>
+    </figure>
+    <ul class="points">
+      <li>Only new links are fetched. Failed ones are tried again on the next save, or right away with <code>M-x tiles-archive-links</code> <span class="chip new" style="margin:0 0 0 .3rem">0.7</span></li>
+      <li><code>M-x tiles-attach-url</code> keeps a page with a note without linking to it <span class="chip new" style="margin:0 0 0 .3rem">0.7</span></li>
+      <li>Notes changed on another device and synced over are checked a minute later.</li>
+      <li>Archives follow their note when its date changes. The note file is never touched, and nothing about archives reaches exports.</li>
+      <li><code>M-x tiles-warc-capture</code> saves any page by hand; <code>M-x tiles-warc-open</code> opens any WARC file. TILES reads and writes WARC itself, with Emacs's built-in zlib and libxml2: there is nothing else to install.</li>
+      <li>A script in the repository archives the notes you already have.</li>
+    </ul>
+    <div class="tagline"><span class="tg">archive/warc</span><a class="back" href="#contents">↑ dashboard</a></div>
+  </div>
+</section>
 
-    <table class="interop">
-      <thead>
-        <tr>
-          <th></th>
-          <th>TILES</th>
-          <th>TESS</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr>
-          <td>Platform</td>
-          <td>Emacs (any OS)</td>
-          <td>Electron — macOS, Windows</td>
-        </tr>
-        <tr>
-          <td>Vault format</td>
-          <td>T&lt;timestamp&gt;.org</td>
-          <td>T&lt;timestamp&gt;.org | .md | .txt</td>
-        </tr>
-        <tr>
-          <td>Tag line</td>
-          <td>last non-empty line, /&#8209;separated</td>
-          <td class="same">same</td>
-        </tr>
-        <tr>
-          <td>Keywords</td>
-          <td>*bold* words extracted on parse</td>
-          <td class="same">same</td>
-        </tr>
-        <tr>
-          <td>Private lines</td>
-          <td>&amp;&amp; prefix — stripped at display</td>
-          <td class="same">same</td>
-        </tr>
-        <tr>
-          <td>Live sync</td>
-          <td>file-notify watches on vault dirs</td>
-          <td>—</td>
-        </tr>
-        <tr>
-          <td>Persistent cache</td>
-          <td>~/.emacs.d/tiles-cache.el</td>
-          <td>—</td>
-        </tr>
-        <tr>
-          <td>Similar / related notes</td>
-          <td>TF-IDF, keyword-boosted</td>
-          <td>&#10003;</td>
-        </tr>
-        <tr>
-          <td>Org dynamic blocks</td>
-          <td>tiles-notes, tiles-files</td>
-          <td>—</td>
-        </tr>
-        <tr>
-          <td>License</td>
-          <td>GPL-3.0</td>
-          <td>GPL-3.0</td>
-        </tr>
-      </tbody>
+<!-- 09 ─────────────────────────────────────────────────────────────── -->
+<section class="wrap tile" id="attach">
+  <div class="rail"><span class="no">09</span><span class="fname">T20261125110000.org</span><time class="ts" datetime="2026-11-25T11:00:00">2026-11-25 11:00</time></div>
+  <div class="body">
+    <h2>Attach files <em>to a note</em></h2>
+    <p><span class="chip new">New in 0.7</span></p>
+    <p><code>M-x tiles-attach</code>, or <kbd>a</kbd> in the dashboard, copies a file (a PDF, an image, anything) into the note's own folder in <code>attach/</code>. The files are listed below the note, after its archived pages, and <kbd>RET</kbd> opens one as an Org link would: images in Emacs, PDFs in your system's viewer. The note file is never changed, so attachments never show up in previews, searches or exports.</p>
+    <div class="anatomy" style="margin-top:1.6rem">
+<pre class="tree" style="margin:0">tiles/
+├── 2026/09/T20260924101500.org
+└── attach/2026/09/T20260924101500/
+    ├── launch-schedule.pdf
+    └── pad-39A.jpg</pre>
+<pre class="plain" style="margin:0;background:var(--white);border:1px solid var(--rule)"><span class="tg">misc/luna</span>
+
+<span class="dim">URL: www.nasa.gov/news-release/nasa-to-c…
+FILE: launch-schedule.pdf
+FILE: pad-39A.jpg</span></pre>
+    </div>
+    <p>Attachments follow their note when its date changes and go with it when it is deleted (to the trash, if <code>delete-by-moving-to-trash</code> is set). Files you drop into the folder yourself are listed too.</p>
+    <div class="tagline"><span class="tg">attach/files</span><a class="back" href="#contents">↑ dashboard</a></div>
+  </div>
+</section>
+
+<!-- 10 ─────────────────────────────────────────────────────────────── -->
+<section class="wrap tile" id="dblocks">
+  <div class="rail"><span class="no">10</span><span class="fname">T20260207103731.org</span><time class="ts" datetime="2026-02-07T10:37:31">2026-02-07 10:37</time></div>
+  <div class="body">
+    <h2>Notes inside <em>other documents</em></h2>
+    <p>Two Org dynamic blocks bring notes into any Org file: <code>tiles-notes</code> lists the matching notes as links, <code>tiles-files</code> embeds their text, private paragraphs left out. A page, a report or a newsletter can be assembled from notes and refreshed with one key.</p>
+    <div class="src">
+<pre><code><span class="f-d">#+BEGIN: tiles-notes :tags "space mars" :sort "newest" :limit 10</span>
+- [[file:~/notes/tiles/T20260206081250.org][2026-02-06 08:12:50]] The Mars Sample Return…  space/mars
+<span class="f-d">#+END:</span>
+
+<span class="f-d">#+BEGIN: tiles-files :keywords "NASA/!ESA" :separator "\n-----\n"</span>
+<span class="f-d">…the notes themselves…</span>
+<span class="f-d">#+END:</span></code></pre>
+    </div>
+    <p>Insert one with <kbd>C-c C-x x</kbd>, update it with <kbd>C-c C-x C-u</kbd>. The parameters are <code>:tags</code> and <code>:keywords</code> (the search grammar), <code>:sort</code>, <code>:limit</code> and <code>:separator</code>. With <code>tiles-dblock-html-anchor</code> on, every embedded note gets an HTML anchor, so the exported page can link to a single note.</p>
+    <div class="tagline"><span class="tg">org/dblocks</span><a class="back" href="#contents">↑ dashboard</a></div>
+  </div>
+</section>
+
+<!-- 11 ─────────────────────────────────────────────────────────────── -->
+<section class="wrap tile" id="speed">
+  <div class="rail"><span class="no">11</span><span class="fname">T20261202170900.org</span><time class="ts" datetime="2026-12-02T17:09:00">2026-12-02 17:09</time></div>
+  <div class="body">
+    <h2>Fast with <em>thousands</em> of notes</h2>
+    <div class="stats">
+      <div><b>380 ms</b><span>to read 2,338 notes from scratch</span></div>
+      <div><b>28 ms</b><span>to load them from the saved cache</span></div>
+      <div><b>&lt; 1 ms</b><span>for a tag or keyword search</span></div>
+    </div>
+    <p>Parsed notes are cached, checked against each file's modification time, and saved between sessions. A reverse index maps every tag and keyword to its notes, so searches and filters only touch the notes that match. File watches catch changes made outside Emacs: on another machine, on a phone, by a <code>git pull</code>.</p>
+    <p><span class="chip new">New in 0.7</span>A few idle seconds after Emacs starts, TILES reads everything in the background, in slices of about 50&nbsp;ms that stop the moment you type (<code>tiles-preload</code>), so the first dashboard of the day is already warm.</p>
+    <p class="opts">Measured on the author's notes, byte-compiled.</p>
+    <div class="tagline"><span class="tg">cache/index</span><a class="back" href="#contents">↑ dashboard</a></div>
+  </div>
+</section>
+
+<!-- 12 ─────────────────────────────────────────────────────────────── -->
+<section class="wrap tile" id="install">
+  <div class="rail"><span class="no">12</span><span class="fname">T20261207132400.org</span><time class="ts" datetime="2026-12-07T13:24:00">2026-12-07 13:24</time></div>
+  <div class="body">
+    <h2>Install</h2>
+    <p>TILES is a single file, <code>tiles.el</code>, on MELPA. It needs Emacs 29.1 or newer and nothing else. With MELPA in your <code>package-archives</code>:</p>
+    <div class="src">
+      <div class="meta">#+begin_src emacs-lisp</div>
+<pre><code>(<span class="f-k">use-package</span> tiles
+  <span class="f-b">:ensure</span> <span class="f-c">t</span>
+  <span class="f-b">:custom</span>
+  (tiles-directory <span class="f-s">"~/notes/tiles/"</span>)
+  <span class="f-b">:config</span>
+  (global-set-key (kbd <span class="f-s">"C-c m"</span>) tiles-command-map))</code></pre>
+      <div class="meta end">#+end_src</div>
+      <button class="copy" type="button" data-copy="(use-package tiles
+  :ensure t
+  :custom
+  (tiles-directory &quot;~/notes/tiles/&quot;)
+  :config
+  (global-set-key (kbd &quot;C-c m&quot;) tiles-command-map))">copy</button>
+    </div>
+    <p>Or straight from GitHub:</p>
+    <div class="src">
+<pre><code>(package-vc-install <span class="f-s">"https://github.com/ctanas/tiles"</span>)</code></pre>
+      <button class="copy" type="button" data-copy="(package-vc-install &quot;https://github.com/ctanas/tiles&quot;)">copy</button>
+    </div>
+    <p>Then:</p>
+    <table class="gkeys">
+      <tr><td><kbd>C-c m m</kbd></td><td>tiles-show-notes</td><td>the dashboard</td></tr>
+      <tr><td><kbd>C-c m n</kbd></td><td>tiles-new</td><td>a new note</td></tr>
+      <tr><td><kbd>C-c m q</kbd></td><td>tiles-quick</td><td>a note from the minibuffer</td></tr>
+      <tr><td><kbd>C-c m y</kbd></td><td>tiles-yank</td><td>a note from the clipboard</td></tr>
+      <tr><td><kbd>C-c m t</kbd></td><td>tiles-tag-search</td><td>search by tags</td></tr>
+      <tr><td><kbd>C-c m k</kbd></td><td>tiles-keyword-search</td><td>search by keywords</td></tr>
     </table>
+    <p style="margin-top:1.6rem">Everything else, every option and the changelog are in the <a href="https://github.com/ctanas/tiles#readme">manual</a>. All settings are in <code>M-x customize-group RET tiles</code>.</p>
+    <div class="tagline"><span class="tg">install/v0.7</span><a class="back" href="#contents">↑ dashboard</a></div>
   </div>
 </section>
 
-
-<!-- ── MANIFESTO ─────────────────────────────────────────────────────── -->
-<section class="manifesto">
-  <div class="wrap">
-    <p class="eyebrow">Why plain text</p>
-    <div class="rule-accent"></div>
-    <h2>The file is the format</h2>
-
-    <p>Graph-based and wiki-style systems solve a real problem — the feeling that notes are disconnected — by building a layer of metadata on top of the text. Backlinks, embedded queries, block references, hierarchical namespaces: each feature is infrastructure that your knowledge depends on to stay coherent. When the infrastructure changes, the knowledge has to migrate with it.</p>
-
-    <p>TILES and TESS make a different bet. The problem is not that notes are disconnected. The problem is that <strong>retrieval is hard</strong>. Tags and keywords solve retrieval. They do not require notes to reference each other. They do not break when a note is renamed. They do not produce a graph that needs to be maintained. They leave the files fully readable in any text editor, forever.</p>
-
-    <div class="callout">
-      <p>"A plain-text file from 2004 opens perfectly today. The same cannot be said for any application's proprietary format."</p>
+<!-- Why plain text ────────────────────────────────────────────────── -->
+<div class="dark">
+  <section class="wrap tile" id="why">
+    <div class="rail"><span class="no">¶</span><span>Why plain text</span></div>
+    <div class="body">
+      <h2>The file <em>is</em> the format</h2>
+      <p>Graph-based and wiki-style systems solve a real problem, the feeling that notes are disconnected, by building a layer of metadata on top of the text: backlinks, embedded queries, block references, namespaces. Each is infrastructure your knowledge depends on to stay coherent, and when the infrastructure changes, the knowledge has to migrate with it.</p>
+      <p>TILES makes a different bet. The problem is not that notes are disconnected; it is that <strong>retrieval is hard</strong>. Tags and keywords solve retrieval. They need no note to point at another, they don't break when a note is renamed, and they don't build a graph that needs looking after. The files stay readable in any text editor, forever.</p>
+      <blockquote class="pull">A plain-text file from 2004 opens perfectly today. The same cannot be said for any application's proprietary format.</blockquote>
+      <p>Your notes are a folder. Back it up the way you back up files, version it with <code>git</code>, grep it, copy it between machines. It needs no server, no sync service, no browser tab and no account to stay readable. If TILES disappeared tomorrow, your notes would still be exactly where you left them.</p>
+      <div class="tagline"><span class="tg">why/plain-text</span><a class="back" href="#contents">↑ dashboard</a></div>
     </div>
+  </section>
+</div>
 
-    <p>The vault is a directory. Back it up however you back up files. Version it with <code>git</code>. Grep through it in the terminal. Copy it between machines. It does not require a running server, a sync daemon, a browser tab, or a paid account to stay accessible.</p>
-
-    <p>The tools that read the vault today — TILES, TESS, any editor, any future tool — are interchangeable at the file boundary. The knowledge outlives the software.</p>
+<!-- Acknowledgements ──────────────────────────────────────────────── -->
+<section class="wrap tile" id="thanks">
+  <div class="rail"><span class="no">&amp;</span><span>Acknowledgements</span></div>
+  <div class="body">
+    <h2>With <em>thanks</em></h2>
+    <p>Many thanks to Protesilaos Stavrou for <a href="https://protesilaos.com/emacs/denote">Denote</a> and <a href="https://protesilaos.com/emacs/denote-org">Denote Org</a>, Kazuyuki Hiraoka for <a href="https://kaorahi.github.io/howm/">Howm</a>, Andrei Sukhovskii for the <a href="https://emacs101.github.io/howm.html">Howm Manual</a>, Jethro Kuan for <a href="https://www.orgroam.com/">Org-roam</a>, Jason Blevins for <a href="https://github.com/jrblevin/deft">Deft</a>, Zachary Schneirov for <a href="https://notational.net/">Notational Velocity</a>, and to all the developers of <a href="https://logseq.com/">Logseq</a> and <a href="https://obsidian.md/">Obsidian</a> for their inspiration in creating this package.</p>
   </div>
 </section>
 
+</main>
 
-<!-- ── ACKNOWLEDGEMENTS ──────────────────────────────────────────────── -->
-<section>
-  <div class="wrap">
-    <p class="eyebrow">Acknowledgements</p>
-    <div class="rule-accent"></div>
-    <p>Many thanks to Protesilaos Stavrou for <a href="https://protesilaos.com/emacs/denote">Denote</a> and <a href="https://protesilaos.com/emacs/denote-org">Denote Org</a>, Kazuyuki Hiraoka for <a href="https://kaorahi.github.io/howm/">Howm</a>, Andrei Sukhovskii for the <a href="https://emacs101.github.io/howm.html">Howm Manual</a>, Jethro Kuan for <a href="https://www.orgroam.com/">Org-roam</a>, Jason Blevins for <a href="https://github.com/jrblevin/deft">Deft</a>, Zachary Schneirov for <a href="https://notational.net/">Notational Velocity</a>, and to all the developers of <a href="https://logseq.com/">Logseq</a> and <a href="https://obsidian.md/">Obsidian</a> for their inspiration into creating this package.</p>
-  </div>
-</section>
-
-
-<!-- ── FOOTER ────────────────────────────────────────────────────────── -->
 <footer>
-  <div class="wrap">
-    <div class="footer-grid">
-      <div class="footer-card">
-        <div class="footer-card-name">TILES</div>
-        <div class="footer-card-desc">Tagged Instant Lightweight Emacs Snippets</div>
-        <a href="https://github.com/ctanas/tiles">github.com/ctanas/tiles</a>
-      </div>
-      <div class="footer-card">
-        <div class="footer-card-name">TESS</div>
-        <div class="footer-card-desc">Temporal Entry Stitch System</div>
-        <a href="https://github.com/ctanas/tess">github.com/ctanas/tess</a>
-      </div>
-    </div>
-    <div class="footer-license">GPL-3.0 &nbsp;·&nbsp; Plain text, forever.</div>
+  <div class="wrap foot">
+    <p><b>TILES</b> · Tagged Instant Lightweight Emacs Snippets · <a href="https://github.com/ctanas/tiles">github.com/ctanas/tiles</a></p>
+    <p>GPL-3.0-or-later · Plain text, forever.</p>
   </div>
+  <div class="wrap"><p style="margin:.6rem 0 0;max-width:none;color:var(--faint)">Set in Newsreader, Instrument Serif and IBM Plex Mono (SIL Open Font License).</p></div>
 </footer>
 
+<script>
+(() => {
+  // Timestamps take the dashboard's faces: today, the last two weeks, older.
+  const midnight = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
+  const today = midnight(new Date());
+  document.querySelectorAll('time.ts').forEach(t => {
+    const days = Math.round((today - midnight(new Date(t.getAttribute('datetime')))) / 864e5);
+    t.classList.add(days < 1 ? 'today' : days < 14 ? 'recent' : 'old');
+  });
+
+  // The status line: days until the next New or Full Moon, worded as TILES does.
+  const W = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const M = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
+             'August', 'September', 'October', 'November', 'December'];
+  const moon = (now => {
+    const SYN = 29.530588853, REF = Date.UTC(2000, 0, 6, 18, 14);   // a New Moon
+    const age = (((now - REF) / 864e5) % SYN + SYN) % SYN;
+    const at = d => new Date(now.getTime() + d * 864e5);
+    const events = [
+      ['NEW', 'New Moon', at(-age)], ['FULL', 'Full Moon', at(SYN / 2 - age)],
+      ['NEW', 'New Moon', at(SYN - age)], ['FULL', 'Full Moon', at(1.5 * SYN - age)]
+    ].map(([s, n, d]) => [s, n, d, Math.round((midnight(d) - today) / 864e5)])
+     .filter(e => e[3] >= 0).sort((a, b) => a[3] - b[3]);
+    const [s, n, d, days] = events[0];
+    if (days === 0) return s + ' MOON TODAY!';
+    if (days === 1) return s + ' MOON TOMORROW!';
+    return `${days} days until ${n}: ${W[d.getDay()]}, ${String(d.getDate()).padStart(2, '0')} ${M[d.getMonth()]} ${d.getFullYear()}`;
+  })(new Date());
+  document.getElementById('moon').textContent = moon;
+  document.getElementById('moon-sep').textContent = ' > ';
+
+  // The dashboard: a yellow line that n, p and RET move and open.
+  const dash = document.getElementById('contents');
+  const lines = [...dash.querySelectorAll('.line')];
+  const echo = document.getElementById('echo');
+  const ml = document.getElementById('ml-line');
+  const FIRST = 7;                               // buffer line of the first note
+  let sel = 0;
+  const select = (i, focus) => {
+    sel = Math.max(0, Math.min(lines.length - 1, i));
+    lines.forEach((l, j) => l.classList.toggle('sel', j === sel));
+    ml.textContent = 'L' + (FIRST + sel);
+    echo.textContent = lines[sel].dataset.echo;
+    if (focus) lines[sel].focus({ preventScroll: true });
+  };
+  lines.forEach((l, i) => {
+    l.addEventListener('mouseenter', () => select(i));
+    l.addEventListener('focus', () => select(i));
+  });
+
+  let dashInView = true;
+  new IntersectionObserver(([e]) => { dashInView = e.isIntersecting; }, { threshold: .3 }).observe(dash);
+
+  document.addEventListener('keydown', e => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+    const t = e.target;
+    if (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(t.tagName)) return;
+    if (e.key === 'g' || e.key === 'q') {
+      if (!dashInView) { e.preventDefault(); dash.scrollIntoView({ block: 'center' }); select(sel, true); }
+      return;
+    }
+    if (!dashInView && !dash.contains(t)) return;
+    if (e.key === 'n' || e.key === 'j' || (e.key === 'ArrowDown' && dash.contains(t))) { e.preventDefault(); select(sel + 1, true); }
+    else if (e.key === 'p' || e.key === 'k' || (e.key === 'ArrowUp' && dash.contains(t))) { e.preventDefault(); select(sel - 1, true); }
+    else if (e.key === 'Enter' && !t.closest('a')) { e.preventDefault(); lines[sel].click(); }
+  });
+
+  // Sections settle in as they come into view.
+  const io = new IntersectionObserver(entries => entries.forEach(en => {
+    if (en.isIntersecting) { en.target.classList.add('in'); io.unobserve(en.target); }
+  }), { rootMargin: '0px 0px -12% 0px' });
+  document.querySelectorAll('.tile').forEach(s => io.observe(s));
+  if (location.hash) document.getElementById(decodeURIComponent(location.hash.slice(1)))?.classList.add('in');
+
+  // Copy buttons.
+  document.querySelectorAll('.copy').forEach(b => b.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(b.dataset.copy);
+      b.textContent = 'copied'; b.classList.add('done');
+      setTimeout(() => { b.textContent = 'copy'; b.classList.remove('done'); }, 1600);
+    } catch { b.textContent = 'copy failed'; }
+  }));
+
+  // "loaded in": this page's own load time, as the dashboard reports its own.
+  const stamp = () => { document.getElementById('loadtime').textContent = (performance.now() / 1000).toFixed(3) + 's'; };
+  document.readyState === 'complete' ? stamp() : addEventListener('load', stamp);
+})();
+</script>
 </body>
 </html>
