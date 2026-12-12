@@ -453,7 +453,7 @@ footer { border-top: 3px double var(--ink); padding: 2.4rem 0 3rem; font: .76rem
 <body>
 
 <div class="wrap topbar">
-  <span><b>tiles.el</b> <span class="ver">&nbsp;v0.7 · Emacs 29.1+</span></span>
+  <span><b>tiles.el</b> <span class="ver">&nbsp;v0.8 · Emacs 29.1+</span></span>
   <nav aria-label="Project links">
     <a href="https://github.com/ctanas/tiles">GitHub</a>
     <a href="https://melpa.org/#/tiles">MELPA</a>
@@ -476,7 +476,7 @@ footer { border-top: 3px double var(--ink); padding: 2.4rem 0 3rem; font: .76rem
           <a class="btn" href="#install">Install</a>
           <a class="btn" href="https://github.com/ctanas/tiles">GitHub ↗</a>
         </div>
-        <p class="facts"><span>v0.7</span><span>one file</span><span>no dependencies</span><span>GPL-3.0-or-later</span></p>
+        <p class="facts"><span>v0.8</span><span>one file</span><span>no dependencies</span><span>GPL-3.0-or-later</span></p>
       </div>
     </div>
   </div>
@@ -487,7 +487,7 @@ footer { border-top: 3px double var(--ink); padding: 2.4rem 0 3rem; font: .76rem
   <p class="dash-hint">This page, as a TILES dashboard: click a line, or use <kbd>n</kbd> <kbd>p</kbd> and <kbd>RET</kbd>.</p>
   <nav class="emacs" id="contents" aria-label="Contents">
     <div class="buf">
-      <p class="dash-title"><b><span class="ast">*</span>T<span class="ast">*</span>agged <span class="ast">*</span>I<span class="ast">*</span>nstant <span class="ast">*</span>L<span class="ast">*</span>ightweight <span class="ast">*</span>E<span class="ast">*</span>macs <span class="ast">*</span>S<span class="ast">*</span>nippets</b> (TILES), v0.7 | 12 notes | loaded in <span id="loadtime">0.000s</span></p>
+      <p class="dash-title"><b><span class="ast">*</span>T<span class="ast">*</span>agged <span class="ast">*</span>I<span class="ast">*</span>nstant <span class="ast">*</span>L<span class="ast">*</span>ightweight <span class="ast">*</span>E<span class="ast">*</span>macs <span class="ast">*</span>S<span class="ast">*</span>nippets</b> (TILES), v0.8 | 12 notes | loaded in <span id="loadtime">0.000s</span></p>
       <hr class="dbl">
       <p class="dash-keys">[n] next, [p] previous, [RET] open, [g] back here from anywhere on the page</p>
       <p class="dash-status"><span id="moon"></span><span id="moon-sep"></span>showing 12/12, sorted by hand (M-up/M-down)</p>
@@ -498,13 +498,13 @@ footer { border-top: 3px double var(--ink); padding: 2.4rem 0 3rem; font: .76rem
         <li style="--i:2"><a class="line" href="#dashboard" data-echo="03 · The dashboard"><time class="ts" datetime="2026-02-10T11:52:00">2026-02-10 11:52</time><span class="pv">C-c m m lists every note newest-first, with colour-coded timestamps, one-line previews and tags in red.</span><span class="tg">dashboard/keys</span></a></li>
         <li style="--i:3"><a class="line" href="#search" data-echo="04 · Search, stitched views, tag and keyword lists"><time class="ts" datetime="2026-06-03T17:48:00">2026-06-03 17:48</time><span class="pv">Tags and bold keywords are the whole search language: / means AND, a space means OR, ! means NOT.</span><span class="tg">search/stitch</span></a></li>
         <li style="--i:4"><a class="line" href="#capture" data-echo="05 · Capture, focus mode and tag modes"><time class="ts" datetime="2026-03-10T22:07:00">2026-03-10 22:07</time><span class="pv">C-c m n opens a capture buffer in focus mode; C-c m q and C-c m y capture straight from the minibuffer.</span><span class="tg">capture/focus/tags</span></a></li>
-        <li style="--i:5"><a class="line" href="#private" data-echo="06 · Private paragraphs and references from DOIs"><time class="ts" datetime="2026-02-09T09:29:00">2026-02-09 09:29</time><span class="pv">Paragraphs that start with &amp;&amp; stay in the file, but out of previews, searches, stitched views and exports.</span><span class="tg">private/doi</span></a></li>
+        <li style="--i:5"><a class="line" href="#private" data-echo="06 · Private paragraphs and references from DOIs"><time class="ts" datetime="2026-02-09T09:29:00">2026-02-09 09:29</time><span class="pv">TILES leaves &amp;&amp; paragraphs out of previews, keyword searches, stitched views and dynamic blocks.</span><span class="tg">private/doi</span></a></li>
         <li style="--i:6"><a class="line" href="#similar" data-echo="07 · Similar notes"><time class="ts" datetime="2026-06-02T13:50:00">2026-06-02 13:50</time><span class="pv">Press m in a read-only note and the five notes closest to it appear below it, ranked by TF-IDF.</span><span class="tg">similar</span></a></li>
         <li style="--i:7"><a class="line" href="#archive" data-echo="08 · Keep the pages you link to (optional)"><time class="ts" datetime="2026-11-25T10:06:00">2026-11-25 10:06</time><span class="pv">Optionally, every web page a note links to is saved as a WARC file next to it, and opens in a built-in viewer.</span><span class="tg">archive/warc</span></a></li>
         <li style="--i:8"><a class="line" href="#attach" data-echo="09 · Attach files to a note"><time class="ts" datetime="2026-11-25T11:00:00">2026-11-25 11:00</time><span class="pv">PDFs, images, anything: files attached to a note live in attach/, listed below the note, never inside it.</span><span class="tg">attach/files</span></a></li>
         <li style="--i:9"><a class="line" href="#dblocks" data-echo="10 · Notes inside other documents: Org dynamic blocks"><time class="ts" datetime="2026-02-07T10:37:31">2026-02-07 10:37</time><span class="pv">Two Org dynamic blocks put lists of notes, or the notes themselves, into any Org document you export.</span><span class="tg">org/dblocks</span></a></li>
         <li style="--i:10"><a class="line" href="#speed" data-echo="11 · Fast with thousands of notes"><time class="ts" datetime="2026-12-02T17:09:00">2026-12-02 17:09</time><span class="pv">A saved cache, a reverse index and file watches; thousands of notes, read in the background at startup.</span><span class="tg">cache/index</span></a></li>
-        <li style="--i:11"><a class="line" href="#install" data-echo="12 · Install"><time class="ts" datetime="2026-12-07T13:24:00">2026-12-07 13:24</time><span class="pv">On MELPA. A single file, with no dependencies beyond Emacs 29.1 and the Org that comes with it.</span><span class="tg">install/v0.7</span></a></li>
+        <li style="--i:11"><a class="line" href="#install" data-echo="12 · Install"><time class="ts" datetime="2026-12-07T13:24:00">2026-12-07 13:24</time><span class="pv">On MELPA. A single file, with no dependencies beyond Emacs 29.1 and the Org that comes with it.</span><span class="tg">install/v0.8</span></a></li>
       </ol>
     </div>
     <div class="modeline" aria-hidden="true"><span>U:%*-</span><b>*Tiles Notes*</b><span>Top</span><span id="ml-line">L7</span><span>(Tiles-Notes)</span></div>
@@ -566,17 +566,20 @@ press release from January.</span><i class="mk">3</i>
   <div class="rail"><span class="no">03</span><span class="fname">T20260210115200.org</span><time class="ts" datetime="2026-02-10T11:52:00">2026-02-10 11:52</time></div>
   <div class="body">
     <h2>A bird's-eye view of <em>everything</em></h2>
-    <p><kbd>C-c m m</kbd> opens the dashboard: every note, newest first, one line each. Timestamps are green for today, dark green for the last two weeks and grey before that; the selected line is Lufthansa yellow. The header counts the notes, says how long they took to load, and how many days are left until the next New or Full Moon.</p>
-    <p><kbd>SPC</kbd> opens the note under the cursor in a split that follows you as you move. <kbd>TAB</kbd> expands a line in place, showing its private paragraphs, keywords, size and attached files. Notes come fifty to a page; <kbd>+</kbd> loads more.</p>
+    <p><kbd>C-c m m</kbd> opens the dashboard in the selected window, newest notes first. The columns adapt to the available width. Timestamps change from green to grey as notes age. The selection is yellow on light themes and muted gold on dark themes.</p>
+    <p><span class="chip new">New in 0.8</span>Press <kbd>RET</kbd> to read a note. Press <kbd>e</kbd> to start editing where you left off, or <kbd>q</kbd> to return to the dashboard. To edit directly from the dashboard, press <kbd>M-RET</kbd>.</p>
+    <p><kbd>SPC</kbd> opens an editable preview in a split that follows you as you move. <kbd>TAB</kbd> expands a line in place, showing its private paragraphs, keywords, size and attached files. Notes come fifty to a page. Press <kbd>+</kbd> to load more.</p>
     <figure class="shot big">
       <div class="frame"><img src="tiles-dashboard.png" width="2880" height="1800" loading="lazy" alt="The TILES dashboard in Emacs: a header with key bindings and the moon phase, then one line per note with a green timestamp, a preview and red tags; the first line is highlighted in yellow."></div>
       <figcaption><b>The dashboard in daily use:</b> 275 notes, fifty per page (the author's notes are in Romanian).</figcaption>
     </figure>
     <dl class="keys">
       <div><dt><kbd>n</kbd> <kbd>p</kbd></dt><dd>Next / previous note</dd></div>
+      <div><dt><kbd>?</kbd></dt><dd>Show all dashboard keys</dd></div>
+      <div><dt><kbd>q</kbd></dt><dd>Quit and restore the window layout</dd></div>
       <div><dt><kbd>SPC</kbd></dt><dd>Preview split that follows the cursor</dd></div>
-      <div><dt><kbd>RET</kbd></dt><dd>Open the note</dd></div>
-      <div><dt><kbd>M-RET</kbd></dt><dd>Open it read-only</dd></div>
+      <div><dt><kbd>RET</kbd></dt><dd>Open read-only, then <kbd>e</kbd> to edit</dd></div>
+      <div><dt><kbd>M-RET</kbd></dt><dd>Edit note</dd></div>
       <div><dt><kbd>TAB</kbd></dt><dd>Expand: private text, keywords, stats</dd></div>
       <div><dt><kbd>t</kbd> <kbd>k</kbd></dt><dd>Filter by tag / keyword</dd></div>
       <div><dt><kbd>F</kbd></dt><dd>Hide notes with these tags</dd></div>
@@ -617,7 +620,7 @@ press release from January.</span><i class="mk">3</i>
       </table>
     </div>
     <p>Results open in two panels: the matching notes above, the note under the cursor below. <kbd>SPC</kbd> <strong>stitches</strong> them into one flowing Org buffer, newest first, without tag lines or private paragraphs, ready to read as continuous prose or to copy into a newsletter. <kbd>RET</kbd> anywhere in it opens the note that part came from.</p>
-    <p><kbd>T</kbd> and <kbd>K</kbd> list every tag and keyword with how often it is used, sorted by name or by count. <kbd>RET</kbd> filters the dashboard by one, and <kbd>R</kbd> renames it in every note.</p>
+    <p><kbd>T</kbd> and <kbd>K</kbd> list every tag and keyword with how often it is used, sorted by name or by count. <kbd>RET</kbd> filters the dashboard by the exact item, including multiword keywords, and <kbd>R</kbd> renames it in every note. If any matching note has unsaved edits or another Emacs holds a lock on it, the rename stops before writing any files. Clean buffers refresh after a rename. If Emacs exits during a rename, run <code>M-x tiles-recover-rename</code> to restore the originals. TILES preserves any later edits and reports conflicts.</p>
     <div class="tagline"><span class="tg">search/stitch</span><a class="back" href="#contents">↑ dashboard</a></div>
   </div>
 </section>
@@ -650,8 +653,9 @@ press release from January.</span><i class="mk">3</i>
   <div class="rail"><span class="no">06</span><span class="fname">T20260209092900.org</span><time class="ts" datetime="2026-02-09T09:29:00">2026-02-09 09:29</time></div>
   <div class="body">
     <h2>Private paragraphs, and <em>references from DOIs</em></h2>
-    <p>A paragraph that starts with <code>&amp;&amp;</code> is private. It stays in the file, so its bold words are still keywords, but it never shows in previews, search panels, stitched views, dynamic blocks or exports. Only two places show it: the note itself, and its line in the dashboard expanded with <kbd>TAB</kbd>. With formatted previews on, a red <span class="tg mono">&amp;</span> marks the notes that have one.</p>
-    <p><span class="chip new">New in 0.7</span>That makes it the natural home for sources. <code>M-x tiles-attach-doi</code> asks for a DOI (bare, as <code>doi:…</code>, or as a doi.org link; the one in the clipboard is offered), fetches its reference from doi.org, and adds both to the note as a private paragraph:</p>
+    <p>A paragraph that starts with <code>&amp;&amp;</code> is private. TILES omits it from previews, keyword searches, stitched views and dynamic blocks. Open the note or press <kbd>TAB</kbd> in the dashboard to read it. With formatted previews on, a red <span class="tg mono">&amp;</span> marks notes with private paragraphs.</p>
+    <p><span class="chip new">New in 0.8</span>Direct Org exports now omit private paragraphs, just like <a href="#dblocks">TILES dynamic blocks</a>. Load TILES in the Emacs session where you start the export. For asynchronous exports, TILES removes private paragraphs before sending a copy to the export process. Private text remains in the original file.</p>
+    <p>That makes it the natural home for sources. <code>M-x tiles-attach-doi</code> asks for a DOI (bare, as <code>doi:…</code>, or as a doi.org link; the one in the clipboard is offered), fetches its reference from doi.org, and adds both to the note as a private paragraph:</p>
 <pre class="plain wrapped"><span class="dim">&amp;&amp; doi:10.1038/nature12373
 Kucsko, G., Maurer, P. C., Yao, N. Y., Kubo, M., Noh, H. J., Lo, P. K., Park, H., &amp; Lukin, M. D. (2013). Nanometre-scale thermometry in a living cell. Nature, 500(7460), 54–58.</span></pre>
     <figure class="shot">
@@ -667,7 +671,8 @@ Kucsko, G., Maurer, P. C., Yao, N. Y., Kubo, M., Noh, H. J., Lo, P. K., Park, H.
   <div class="rail"><span class="no">07</span><span class="fname">T20260602135000.org</span><time class="ts" datetime="2026-06-02T13:50:00">2026-06-02 13:50</time></div>
   <div class="body">
     <h2>Notes that <em>resemble</em> each other</h2>
-    <p>Open a note read-only (<kbd>M-RET</kbd> in the dashboard) and press <kbd>m</kbd>: the five notes most like it are added below it; <kbd>m</kbd> again hides them. Similarity is TF-IDF over the words the notes share. Words that are keywords in the current note count three times as much, and common words weigh little by themselves, so there is no stop-word list to maintain.</p>
+    <p>Open a note with <kbd>RET</kbd> and press <kbd>m</kbd> to see the five most similar notes below it. Press <kbd>m</kbd> again to hide them. Pressing <kbd>e</kbd> hides the list and lets you edit the note in the same window.</p>
+    <p>Similarity is TF-IDF over the words the notes share. Words that are keywords in the current note count three times as much, and common words weigh little by themselves, so there is no stop-word list to maintain.</p>
     <p class="opts"><code>tiles-similar-count</code> 5 · <code>tiles-similar-keyword-weight</code> 3.0 · <code>tiles-similar-min-token-length</code> 3</p>
     <div class="tagline"><span class="tg">similar</span><a class="back" href="#contents">↑ dashboard</a></div>
   </div>
@@ -700,8 +705,8 @@ Kucsko, G., Maurer, P. C., Yao, N. Y., Kubo, M., Noh, H. J., Lo, P. K., Park, H.
       <figcaption><b>A note and, below its tag line, the page it links to, archived.</b> The list is not part of the file.</figcaption>
     </figure>
     <ul class="points">
-      <li>Only new links are fetched. Failed ones are tried again on the next save, or right away with <code>M-x tiles-archive-links</code> <span class="chip new" style="margin:0 0 0 .3rem">0.7</span></li>
-      <li><code>M-x tiles-attach-url</code> keeps a page with a note without linking to it <span class="chip new" style="margin:0 0 0 .3rem">0.7</span></li>
+      <li>Only new links are fetched. Failed ones are tried again on the next save, or right away with <code>M-x tiles-archive-links</code>.</li>
+      <li><code>M-x tiles-attach-url</code> keeps a page with a note without linking to it.</li>
       <li>Notes changed on another device and synced over are checked a minute later.</li>
       <li>Archives follow their note when its date changes. The note file is never touched, and nothing about archives reaches exports.</li>
       <li><code>M-x tiles-warc-capture</code> saves any page by hand; <code>M-x tiles-warc-open</code> opens any WARC file. TILES reads and writes WARC itself, with Emacs's built-in zlib and libxml2: there is nothing else to install.</li>
@@ -716,7 +721,6 @@ Kucsko, G., Maurer, P. C., Yao, N. Y., Kubo, M., Noh, H. J., Lo, P. K., Park, H.
   <div class="rail"><span class="no">09</span><span class="fname">T20261125110000.org</span><time class="ts" datetime="2026-11-25T11:00:00">2026-11-25 11:00</time></div>
   <div class="body">
     <h2>Attach files <em>to a note</em></h2>
-    <p><span class="chip new">New in 0.7</span></p>
     <p><code>M-x tiles-attach</code>, or <kbd>a</kbd> in the dashboard, copies a file (a PDF, an image, anything) into the note's own folder in <code>attach/</code>. The files are listed below the note, after its archived pages, and <kbd>RET</kbd> opens one as an Org link would: images in Emacs, PDFs in your system's viewer. The note file is never changed, so attachments never show up in previews, searches or exports.</p>
     <div class="anatomy" style="margin-top:1.6rem">
 <pre class="tree" style="margin:0">tiles/
@@ -730,7 +734,7 @@ Kucsko, G., Maurer, P. C., Yao, N. Y., Kubo, M., Noh, H. J., Lo, P. K., Park, H.
 FILE: launch-schedule.pdf
 FILE: pad-39A.jpg</span></pre>
     </div>
-    <p>Attachments follow their note when its date changes and go with it when it is deleted (to the trash, if <code>delete-by-moving-to-trash</code> is set). Files you drop into the folder yourself are listed too.</p>
+    <p>Attachments follow their note when its date changes and go with it when it is deleted (to the trash, if <code>delete-by-moving-to-trash</code> is set). Files you drop into the folder yourself are listed too. If a move fails, TILES tries to restore the original paths for the note, archives and attachments and reports any it could not restore.</p>
     <div class="tagline"><span class="tg">attach/files</span><a class="back" href="#contents">↑ dashboard</a></div>
   </div>
 </section>
@@ -761,13 +765,14 @@ FILE: pad-39A.jpg</span></pre>
   <div class="body">
     <h2>Fast with <em>thousands</em> of notes</h2>
     <div class="stats">
-      <div><b>380 ms</b><span>to read 2,338 notes from scratch</span></div>
-      <div><b>28 ms</b><span>to load them from the saved cache</span></div>
-      <div><b>&lt; 1 ms</b><span>for a tag or keyword search</span></div>
+      <div><b>792 ms</b><span>to index 10,000 notes from scratch</span></div>
+      <div><b>258 ms</b><span>to load and validate the saved index</span></div>
+      <div><b>&lt; 1 ms</b><span>for an indexed lookup before file checks</span></div>
     </div>
-    <p>Parsed notes are cached, checked against each file's modification time, and saved between sessions. A reverse index maps every tag and keyword to its notes, so searches and filters only touch the notes that match. File watches catch changes made outside Emacs: on another machine, on a phone, by a <code>git pull</code>.</p>
-    <p><span class="chip new">New in 0.7</span>A few idle seconds after Emacs starts, TILES reads everything in the background, in slices of about 50&nbsp;ms that stop the moment you type (<code>tiles-preload</code>), so the first dashboard of the day is already warm.</p>
-    <p class="opts">Measured on the author's notes, byte-compiled.</p>
+    <p>TILES reuses rendered previews and maps each tag and keyword to its notes. File watches catch external changes. On macOS and other systems where directory watches can miss edits, TILES also checks modification times before querying the index.</p>
+    <p><span class="chip new">New in 0.8</span>Emacs sessions sharing a cache take turns writing it. Each session checks for changes and merges entries that still match the notes on disk. TILES verifies a checksum when reading the cache and automatically rebuilds older or damaged copies. Your notes need no conversion.</p>
+    <p>A few idle seconds after Emacs starts, TILES reads everything in the background, in slices of about 50&nbsp;ms that stop the moment you type (<code>tiles-preload</code>), so the first dashboard of the day is already warm.</p>
+    <p class="opts">Median of five runs on 10,000 synthetic notes with byte-compiled TILES and Emacs 31.1.50 on macOS. See <code>scripts/tiles-benchmark.el</code> to reproduce the measurements.</p>
     <div class="tagline"><span class="tg">cache/index</span><a class="back" href="#contents">↑ dashboard</a></div>
   </div>
 </section>
@@ -808,8 +813,8 @@ FILE: pad-39A.jpg</span></pre>
       <tr><td><kbd>C-c m t</kbd></td><td>tiles-tag-search</td><td>search by tags</td></tr>
       <tr><td><kbd>C-c m k</kbd></td><td>tiles-keyword-search</td><td>search by keywords</td></tr>
     </table>
-    <p style="margin-top:1.6rem">Everything else, every option and the changelog are in the <a href="https://github.com/ctanas/tiles#readme">manual</a>. All settings are in <code>M-x customize-group RET tiles</code>.</p>
-    <div class="tagline"><span class="tg">install/v0.7</span><a class="back" href="#contents">↑ dashboard</a></div>
+    <p style="margin-top:1.6rem">Upgrading from 0.7? Restart Emacs to pick up the new shortcuts. See the <a href="https://github.com/ctanas/tiles#changelog">0.8 changelog</a> for details. Find all settings in <code>M-x customize-group RET tiles</code>.</p>
+    <div class="tagline"><span class="tg">install/v0.8</span><a class="back" href="#contents">↑ dashboard</a></div>
   </div>
 </section>
 

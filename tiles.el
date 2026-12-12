@@ -1,7 +1,7 @@
 ;;; tiles.el --- Tagged Instant Lightweight Emacs Snippets -*- lexical-binding: t; -*-
 
 ;; Author: Claudiu Tănăselia <https://www.tanaselia.ro>
-;; Version: 0.7
+;; Version: 0.8
 ;; Package-Requires: ((emacs "29.1"))
 ;; Keywords: files, text, convenience
 ;; URL: https://github.com/ctanas/tiles
@@ -23,16 +23,16 @@
 ;;   this] are stripped from previews.  Org Mode format is recommended.
 ;;
 ;;   && This is a private paragraph.  It is hidden from previews,
-;;   stitched views, and dynamic blocks.  Only visible when expanding
-;;   a note with TAB in the dashboard or editing the file directly.
+;;   stitched views, and dynamic blocks.  Press TAB in the dashboard
+;;   or open the note to see it.
 ;;
 ;;   tag1/tag2/tag3
 ;;
 ;; The last non-empty line is always the tag line; everything above it
 ;; (separated by a blank line) is content.  Multi-paragraph notes work,
 ;; but they are discouraged and not considered to be in the spirit of
-;; TILES.  Paragraphs starting with && are private (hidden from all
-;; views except TAB expansion and direct editing).
+;; TILES.  Open a note or expand it with TAB to see its private
+;; paragraphs (those starting with &&).
 ;;
 ;; Features:
 ;; - Atomic notes: one paragraph per file, no titles required
@@ -51,11 +51,11 @@
 ;; - Stitched view: search results as flowing text
 ;; - Quick capture via minibuffer (tiles-quick, tiles-yank)
 ;; - Touch command to bump a note's timestamp (tiles-touch)
-;; - Private paragraphs: && prefix hides content from all views
-;;   except TAB expansion and direct file editing
+;; - Private paragraphs stay out of previews, keyword searches, stitched
+;;   views, dynamic blocks and Org exports while TILES is loaded
 ;; - Focus mode: distraction-free editing with centered ~80-char
 ;;   body, (tiles-focus-mode, enabled by default)
-;; - Tag/keyword listing with occurrence counts, sorting, and keyword rename
+;; - Tag and keyword lists with counts, sorting and recoverable bulk rename
 ;; - Tag-line fontification: tag line shown in red when editing notes
 ;; - Unicode box-drawing dashboard separators (tiles-fancy-separators)
 ;; - In-memory cache with mtime invalidation for fast repeated access
@@ -85,9 +85,10 @@
 ;; Dashboard keybindings:
 ;;   n/p       - Navigate notes
 ;;   SPC       - Open editable preview split (updates on navigation)
-;;   RET       - Open note file
-;;   M-RET     - Open note file read-only
+;;   RET       - Open note read-only
+;;   M-RET     - Edit note
 ;;   TAB       - Toggle expanded view (private &&, keywords, stats)
+;;   ?         - Show all dashboard keys
 ;;   M-up/down - Reorder notes
 ;;   d         - Change note date/timestamp
 ;;   u         - Touch (update timestamp to now)
@@ -109,6 +110,11 @@
 ;;   g         - Refresh
 ;;   G         - Rescan all notes from disk (tiles-rescan)
 ;;   q         - Quit
+;;
+;; Read-only note keybindings:
+;;   e         - Edit the note in place
+;;   m         - Toggle similar notes
+;;   q         - Return to the dashboard
 ;;
 ;; Capture keybindings:
 ;;   C-c C-c   - Save note (prompts for tags if missing)
@@ -147,8 +153,9 @@
 ;;   tiles-focus-mode  - Toggle distraction-free editing (~80-char centered)
 ;;   tiles-list-tags   - Browse all unique tags with occurrence counts
 ;;   tiles-list-keywords - Browse all unique keywords with occurrence counts
-;;   tiles-list-rename - Rename keyword under cursor across all notes (R in keyword list)
-;;   tiles-clear-cache - Force reload of all note data from disk
+;;   tiles-list-rename - Rename a tag or keyword across notes (R in either list)
+;;   tiles-recover-rename - Restore notes after an interrupted bulk rename
+;;   tiles-clear-cache - Clear the in-memory and saved note caches
 ;;   tiles-rescan      - Re-read every note and rebuild the indices (G)
 ;;   tiles-attach      - Attach a file to the note (a in the dashboard)
 ;;   tiles-attach-url  - Archive a web page with the note, not linking to it
@@ -177,6 +184,20 @@
 ;;
 ;; Changelog:
 ;;
+;;   0.8   - Dashboard keys changed.  RET opens a note read-only, e edits
+;;           it in place and M-RET opens it directly for editing.  Press
+;;           ? for help.  Resizing preserves selection and expanded rows.
+;;           TILES resumes unfinished captures.  List selections match
+;;           exact tags and keywords, including multiword keywords.
+;;           Private paragraphs stay out of keyword searches and direct
+;;           Org exports, including asynchronous exports.
+;;           Bulk renames check for unsaved edits and locks before writing.
+;;           Run tiles-recover-rename after an interrupted bulk rename.
+;;           Failed moves roll back notes, attachments and web archives.
+;;           The saved cache is checksummed and shared across sessions.
+;;           Reuse rendered previews and avoid accumulating Org timers.
+;;           Fix dynamic block insertion, command autoloads and incomplete
+;;           web archive downloads and writes.
 ;;   0.7   - Attached files: tiles-attach (a in the dashboard) copies a
 ;;           file into the note's own folder in attach/, next to the
 ;;           notes; the files are listed below the note's tag line, open
@@ -224,7 +245,7 @@
 ;;           underline/strikethrough/code/verbatim; touch logic deduplicated.
 ;;   0.5.1 - Similar notes: press m in a read-only tile to list the top
 ;;           tiles-similar-count notes most similar to it (TF-IDF over
-;;           shared content tokens, bold *keywords* boosted). q closes
+;;           shared content tokens, bold *keywords* boosted).  q closes
 ;;           the read-only buffer.
 ;;   0.5   - Persistent on-disk cache (tiles-cache-file), reverse tag and
 ;;           keyword indices for O(matching) search and dashboard filter,
@@ -256,6 +277,7 @@
 ;;; Code:
 
 (require 'org)
+(require 'org-element)
 (require 'lunar)
 (require 'face-remap)
 (require 'url-parse)
@@ -272,7 +294,7 @@
 (declare-function file-notify-add-watch "filenotify" (file flags callback))
 (declare-function file-notify-rm-watch "filenotify" (descriptor))
 
-(defconst tiles-version "0.7"
+(defconst tiles-version "0.8"
   "Current version of TILES.")
 
 ;;; Customization
@@ -289,7 +311,7 @@ Notes are loaded recursively from subdirectories."
   :group 'tiles)
 
 (defcustom tiles-preview-length 105
-  "Maximum number of characters for the inline note preview in the dashboard."
+  "Maximum preview width in columns.  Narrow windows use less space."
   :type 'integer
   :group 'tiles)
 
@@ -306,15 +328,14 @@ Press `+' to load the next batch.  Set to nil for unlimited."
   :group 'tiles)
 
 (defcustom tiles-line-padding 22
-  "Extra padding added to the line width beyond preview and tags.
-The total dashboard line width is `tiles-preview-length' + this value
-+ the length of the longest tag string."
+  "Extra columns beyond preview and tags when the window has room.
+At least 22 columns are reserved for the timestamp and alignment."
   :type 'integer
   :group 'tiles)
 
 (defcustom tiles-focus-default t
-  "When non-nil, enable focus mode by default when creating new notes.
-Set to nil to disable: (setq tiles-focus-default nil)"
+  "Whether to enable focus mode when capturing or opening a note.
+This applies to captures and notes opened from the dashboard or stitched view."
   :type 'boolean
   :group 'tiles)
 
@@ -454,9 +475,6 @@ it is not downloaded again for the rest of the Emacs session."
 (defvar tiles--current-search-results nil
   "Current list of search results (file paths).")
 
-(defvar tiles--current-search-query nil
-  "Current search query string.")
-
 (defvar tiles--current-search-type nil
   "Current search type: `tag' or `keyword'.")
 
@@ -478,8 +496,20 @@ Used to remove a file cleanly from `tiles--tag-index' and
 (defvar tiles--content-token-cache (make-hash-table :test 'equal)
   "Cache of (MTIME . TOKEN-LIST) per filepath for content-token similarity.")
 
+(defvar tiles--preview-cache (make-hash-table :test 'eq :weakness 'key)
+  "Untruncated previews keyed by the parsed note object.
+Reparsing replaces that object, so even same-mtime edits invalidate it.")
+
 (defvar tiles--cache-loaded nil
   "Non-nil after the persistent cache has been loaded this session.")
+
+(defvar tiles--cache-snapshot nil
+  "Last validated (FILE-STATE . DATA) for merging under the writer lock.
+Entries share parsed notes with the in-memory cache.  This also keeps
+entries contributed by another writer until the next merge.")
+
+(defconst tiles--cache-version 3
+  "Version of saved note data.  Version 3 checks the complete file.")
 
 (defvar tiles--index-complete nil
   "Non-nil when the reverse index is known to cover every on-disk note.")
@@ -513,6 +543,9 @@ A list (START-TIME WORK-SECONDS . STEPS).")
 
 (defvar tiles--file-watches nil
   "Alist of (DIR . DESCRIPTOR) for active `file-notify' watches.")
+
+(defvar tiles--check-mtimes nil
+  "Non-nil if directory watches cannot reliably report in-place edits.")
 
 (defvar tiles--archive-queue nil
   "Links waiting to be archived, oldest first.
@@ -562,23 +595,36 @@ Internal debug counter.")
 
 (defvar tiles--notes-filter nil
   "Current dashboard filter as (TYPE . QUERY) or nil.
-TYPE is `tag' or `keyword'.")
+TYPE is `tag' or `keyword' for queries, `exact-tag' or `exact-keyword'
+for items selected from a list.")
 
 (defvar tiles--notes-exclude nil
   "List of tags to exclude from dashboard display and search.
 Set by F in the dashboard, cleared by c.")
 
 (defvar-local tiles--line-target-width 135
-  "Computed target width for note lines in the dashboard.
-Equal to `tiles-preview-length' + `tiles-line-padding' +
-longest tag string length.")
-(put 'tiles--line-target-width 'permanent-local t)
+  "Display width of dashboard rows in columns.")
+
+(defvar-local tiles--dashboard-width nil
+  "Window body width at the last dashboard render.")
+
+(defvar-local tiles--dashboard-counts nil
+  "Total and filtered file counts for the current page.")
+
+(defvar-local tiles--preview-width nil
+  "Space available for preview text in the current dashboard.")
+
+(defvar-local tiles--return-layout nil
+  "Window configuration to restore when leaving this TILES view.")
 
 (defvar tiles--notes-page 0
   "Current page offset in the dashboard (0-indexed).")
 
 (defvar tiles--preview-file nil
   "Filepath currently shown in the preview split.")
+
+(defvar tiles--preview-window nil
+  "Window created by the dashboard for the editable preview.")
 
 ;;; Utility Functions
 
@@ -672,10 +718,44 @@ note, `tiles-directory'."
 Creates the directory of NEW-FILEPATH if needed.  The web archives and
 the attached files of the note are renamed with it."
   (make-directory (file-name-directory new-filepath) t)
-  (rename-file filepath new-filepath)
+  ;; Record each completed move, including individual files merged into
+  ;; a pre-existing attachment directory.  Never undo unrelated files.
+  (let (moves)
+    (cl-labels ((move (from to)
+                  (let ((inhibit-quit t))
+                    (when (file-directory-p to)
+                      (signal 'file-already-exists (list "Directory exists" to)))
+                    (rename-file from to)
+                    (push (cons from to) moves))))
+      (condition-case err
+          (progn
+            (move filepath new-filepath)
+            (tiles--archive-rename filepath new-filepath #'move)
+            (tiles--attach-rename filepath new-filepath #'move))
+        ((error quit)
+         (let ((inhibit-quit t) failures)
+           (pcase-dolist (`(,from . ,to) moves)
+             (condition-case undo-error
+                 (rename-file to from)
+               (error (push (format "%s -> %s (%s)" to from
+                                    (error-message-string undo-error))
+                            failures))))
+           (when failures
+             (setq tiles--index-complete nil)
+             (error "%s. Could not restore %s"
+                    (error-message-string err) (string-join failures ", ")))
+           (signal (car err) (cdr err)))))))
+  ;; Only publish the new name once all the files are in place.
+  (tiles--archive-retarget filepath new-filepath)
   (tiles--evict-file filepath)
-  (tiles--archive-rename filepath new-filepath)
-  (tiles--attach-rename filepath new-filepath))
+  (tiles--reindex-file new-filepath)
+  ;; A preview can have unsaved edits.  Future saves must use the new path.
+  (when-let* ((buf (get-file-buffer filepath)))
+    (with-current-buffer buf
+      (set-visited-file-name new-filepath t t)
+      (tiles--archive-list-show)))
+  (when (equal tiles--preview-file filepath)
+    (setq tiles--preview-file new-filepath)))
 
 (defun tiles--generate-timestamp ()
   "Generate a timestamp string for file naming."
@@ -705,9 +785,8 @@ Results are cached and only re-parsed when the file's mtime changes."
   ;; The saved cache comes first, also when only the dashboard reads
   ;; notes: what is in memory is what gets saved.
   (tiles--load-disk-cache-once)
-  (when (file-exists-p filepath)
-    (let* ((mtime (file-attribute-modification-time (file-attributes filepath)))
-           (cached (gethash filepath tiles--cache)))
+  (when-let* ((mtime (file-attribute-modification-time (file-attributes filepath))))
+    (let ((cached (gethash filepath tiles--cache)))
       (if (and cached (equal (car cached) mtime))
           (progn
             (when tiles-debug
@@ -760,17 +839,23 @@ Everything before it (minus the trailing blank separator) is content."
   (clrhash tiles--keyword-index)
   (clrhash tiles--file-index-record)
   (clrhash tiles--content-token-cache)
-  (setq tiles--index-complete nil)
+  (clrhash tiles--preview-cache)
+  (setq tiles--index-complete nil tiles--cache-snapshot nil)
   (tiles--preload-cancel))
 
+;;;###autoload
 (defun tiles-clear-cache ()
   "Clear the tiles note cache and reverse index.
 Removes the persistent cache file as well."
   (interactive)
-  (tiles--clear-memory-cache)
-  (setq tiles--cache-loaded nil)
   (when (and tiles-cache-file (file-exists-p tiles-cache-file))
-    (delete-file tiles-cache-file))
+    (tiles--with-writer-lock
+     (expand-file-name tiles-cache-file)
+     (lambda ()
+       (when (file-exists-p tiles-cache-file)
+         (delete-file tiles-cache-file)))))
+  (tiles--clear-memory-cache)
+  (setq tiles--cache-loaded nil tiles--cache-dirty nil)
   (message "Tiles cache cleared"))
 
 ;;;###autoload
@@ -794,16 +879,14 @@ Emacs.  Refreshes the dashboard when called from it."
 (defun tiles--index-record (filepath note-data)
   "Add or refresh FILEPATH's entries in the reverse indices using NOTE-DATA."
   (tiles--index-forget filepath)
-  (let ((tags (plist-get note-data :tags))
-        (keywords (plist-get note-data :keywords)))
+  ;; Deduplicate within this note instead of scanning the entire list of
+  ;; files for every common tag.  The old entries have already been removed.
+  (let ((tags (delete-dups (copy-sequence (plist-get note-data :tags))))
+        (keywords (delete-dups (copy-sequence (plist-get note-data :keywords)))))
     (dolist (tag tags)
-      (let ((files (gethash tag tiles--tag-index)))
-        (unless (member filepath files)
-          (puthash tag (cons filepath files) tiles--tag-index))))
+      (push filepath (gethash tag tiles--tag-index)))
     (dolist (kw keywords)
-      (let ((files (gethash kw tiles--keyword-index)))
-        (unless (member filepath files)
-          (puthash kw (cons filepath files) tiles--keyword-index))))
+      (push filepath (gethash kw tiles--keyword-index)))
     (puthash filepath (cons tags keywords) tiles--file-index-record)))
 
 (defun tiles--index-forget (filepath)
@@ -825,9 +908,16 @@ Emacs.  Refreshes the dashboard when called from it."
 (defun tiles--evict-file (filepath)
   "Remove FILEPATH from cache and reverse indices entirely."
   (tiles--index-forget filepath)
+  (remhash filepath tiles--content-token-cache)
   (when (gethash filepath tiles--cache)
     (remhash filepath tiles--cache)
     (tiles--cache-changed)))
+
+(defun tiles--reindex-file (filepath)
+  "Replace all cached data for FILEPATH, even if its mtime is unchanged."
+  (tiles--load-disk-cache-once)
+  (tiles--evict-file filepath)
+  (tiles--parse-note-file filepath))
 
 (defun tiles--run-when-idle (secs function)
   "Call FUNCTION once Emacs has been idle for SECS seconds; return the timer.
@@ -848,84 +938,224 @@ The cache is also saved when Emacs exits, but a crash would lose it."
           (tiles--run-when-idle tiles--cache-save-delay
                                 #'tiles--save-disk-cache))))
 
+(defun tiles--write-record (file data)
+  "Write DATA and a checksum to the unpublished FILE."
+  (with-temp-buffer
+    (let ((coding-system-for-write 'utf-8-emacs-unix)
+          (print-level nil) (print-length nil) (print-circle nil))
+      (insert ";; -*- coding: utf-8-emacs-unix -*-\n")
+      (prin1 data (current-buffer))
+      (insert "\n")
+      (insert ";; sha256 " (secure-hash 'sha256 (current-buffer)) "\n")
+      (write-region nil nil file nil 'silent))))
+
+(defun tiles--read-record (file)
+  "Read one checksummed data record from FILE, or signal an error."
+  (with-temp-buffer
+    (let ((coding-system-for-read 'utf-8-emacs-unix)
+          (coding-system-for-write 'utf-8-emacs-unix)
+          (read-circle nil))
+      (insert-file-contents file)
+      (goto-char (point-max))
+      (forward-line -1)
+      (unless (and (looking-at ";; sha256 \\([0-9a-f]\\{64\\}\\)\n\\'")
+                   (equal (match-string 1)
+                          (secure-hash 'sha256 (current-buffer) (point-min) (point))))
+        (error "Missing or incorrect checksum"))
+      (narrow-to-region (point-min) (point))
+      (goto-char (point-min))
+      (prog1 (read (current-buffer))
+        (skip-chars-forward " \t\r\n")
+        (unless (eobp) (error "Unexpected trailing data"))))))
+
+(defun tiles--valid-cache-entry-p (entry)
+  "Return non-nil for a well-formed cache ENTRY."
+  (and (proper-list-p entry)
+       (stringp (car entry))
+       (consp (cadr entry))
+       (proper-list-p (cadr entry))
+       (seq-every-p #'integerp (cadr entry))
+       (let ((note (cddr entry)))
+         (and (equal (plist-get note :filepath) (car entry))
+              (stringp (plist-get note :content))
+              (cl-every (lambda (key)
+                          (let ((words (plist-get note key)))
+                            (and (proper-list-p words) (seq-every-p #'stringp words))))
+                        '(:tags :keywords))))))
+
+(defun tiles--cache-file-state (file)
+  "Identify the current revision of FILE, including atomic replacements."
+  (when-let* ((attrs (file-attributes file)))
+    (list (expand-file-name file)
+          (file-attribute-device-number attrs)
+          (file-attribute-inode-number attrs)
+          (file-attribute-size attrs)
+          (file-attribute-modification-time attrs)
+          (file-attribute-status-change-time attrs))))
+
+(defun tiles--read-disk-cache (file &optional merging)
+  "Read FILE, ignoring damaged data.  While MERGING, propagate I/O errors.
+A writer must not overwrite a shared cache it lacks permission to read."
+  (let ((state (tiles--cache-file-state file)))
+    (cond
+     ((and merging state (equal state (car tiles--cache-snapshot))
+           (file-readable-p file))
+      (cdr tiles--cache-snapshot))
+     ((or state (file-exists-p file))
+      (condition-case err
+          (let* ((data (tiles--read-record file))
+                 (entries (plist-get data :entries)))
+            (unless (and (proper-list-p data) (plist-member data :entries)
+                         (proper-list-p entries)
+                         (seq-every-p #'tiles--valid-cache-entry-p entries))
+              (error "Malformed cache entries"))
+            (setq tiles--cache-snapshot (cons state data))
+            data)
+        (file-error
+         (if merging (signal (car err) (cdr err))
+           (message "Tiles: cannot read cache: %s" (error-message-string err))
+           nil))
+        (error
+         (unless merging
+           (message "Tiles: rebuilding cache %s (%s)" file (error-message-string err))
+           (tiles--cache-changed))
+         nil))))))
+
 (defun tiles--load-disk-cache-once ()
-  "Load the persistent cache from `tiles-cache-file' on the first call.
-Subsequent calls are no-ops.  Notes already in memory are kept, and
-those whose files are gone are dropped.  Entries are revalidated by
-mtime when first accessed, so a stale file is always safe."
+  "Load the persistent cache on first use, keeping notes already in memory.
+Drop missing notes and validate the rest by mtime on first access."
   (unless tiles--cache-loaded
     (setq tiles--cache-loaded t)
-    (when (and tiles-cache-file (file-exists-p tiles-cache-file))
-      (condition-case err
-          (let* ((data (with-temp-buffer
-                         ;; The coding cookie of the first line decodes it.
-                         (insert-file-contents tiles-cache-file)
-                         (read (current-buffer))))
-                 (version (plist-get data :version))
-                 (entries (plist-get data :entries)))
-            (if (not (eq version 1))
-                (tiles--cache-changed)
-              (dolist (entry entries)
-                (let* ((file (car entry))
-                       (mtime-and-parsed (cdr entry)))
-                  (cond
-                   ((not (and (stringp file) (file-exists-p file)))
-                    (tiles--cache-changed))
-                   ((not (gethash file tiles--cache))
-                    (puthash file mtime-and-parsed tiles--cache)
-                    (tiles--index-record file (cdr mtime-and-parsed))))))))
-        (error
-         (message "Tiles: failed to load cache from %s: %s"
-                  tiles-cache-file (error-message-string err)))))))
+    (let ((dir (tiles--rename-directory)))
+      (when (and (file-exists-p (expand-file-name "pending" dir))
+                 (not (file-locked-p (concat dir ".writer"))))
+        (message "TILES: interrupted bulk rename. Run M-x tiles-recover-rename")))
+    (when-let* ((file tiles-cache-file)
+                (data (tiles--read-disk-cache file)))
+      (if (not (eq (plist-get data :version) tiles--cache-version))
+          (tiles--cache-changed)
+        (dolist (entry (plist-get data :entries))
+          (let ((path (car entry)))
+            (cond
+             ((not (and (stringp path) (file-exists-p path)))
+              (tiles--cache-changed))
+             ((not (gethash path tiles--cache))
+              (puthash path (cdr entry) tiles--cache)
+              (tiles--index-record path (cddr entry))))))))))
+
+(defun tiles--with-writer-lock (file function)
+  "Run FUNCTION with an exclusive writer lock for FILE.
+Use Emacs file locks so dead local writers can be detected.  Wait
+briefly for another writer, without prompting or stealing its lock."
+  (let ((lock (concat file ".writer"))
+        (create-lockfiles t)
+        (lock-file-name-transforms nil)
+        (tries 25)
+        acquired)
+    (unwind-protect
+        (progn
+          (while (and (not acquired) (> tries 0))
+            (unless (file-locked-p lock)
+              ;; Another writer may win between the check and lock-file.
+              (cl-letf (((symbol-function 'ask-user-about-lock) #'ignore))
+                (lock-file lock))
+              (setq acquired (eq t (file-locked-p lock))))
+            (unless acquired
+              (setq tries (1- tries))
+              (sleep-for 0.02)))
+          (unless acquired (error "Another writer is busy: %s" file))
+          (funcall function))
+      (when acquired (unlock-file lock)))))
+
+(defun tiles--merged-cache-entries (file)
+  "Combine the latest cache in FILE with current notes while locked.
+Only keep entries matching the note on disk.  A stale session must
+not resurrect a deleted note or overwrite another session's edit."
+  (let ((data (tiles--read-disk-cache file t))
+        (merged (make-hash-table :test 'equal :size (hash-table-count tiles--cache)))
+        entries)
+    (cl-labels ((keep (path value)
+                  (when (and (stringp path) (car-safe value)
+                             (equal (car value)
+                                    (file-attribute-modification-time (file-attributes path))))
+                    (puthash path value merged))))
+      (maphash #'keep tiles--cache)
+      (when (eq (plist-get data :version) tiles--cache-version)
+        (dolist (entry (plist-get data :entries))
+          (unless (gethash (car entry) merged)
+            (keep (car entry) (cdr entry))))))
+    (maphash (lambda (path value) (push (cons path value) entries)) merged)
+    entries))
+
+(defun tiles--write-disk-cache (file)
+  "Merge and atomically replace FILE while holding its writer lock."
+  (let ((data (list :version tiles--cache-version
+                    :entries (tiles--merged-cache-entries file)))
+        (tmp (make-temp-file (concat file "."))))
+    (unwind-protect
+        (progn
+          (tiles--write-record tmp data)
+          (rename-file tmp file t)
+          (setq tmp nil tiles--cache-dirty nil
+                tiles--cache-snapshot (cons (tiles--cache-file-state file) data)))
+      (when tmp (ignore-errors (delete-file tmp))))))
 
 (defun tiles--save-disk-cache ()
-  "Persist `tiles--cache' to `tiles-cache-file' if it changed.
-Only once the saved cache has been loaded this session: before that,
-memory may hold a few notes (a dashboard page), and writing them would
-lose the others.  The file is written whole under a temporary name and
-then renamed, so a crash or another Emacs never leaves half of it."
+  "Persist changes after loading the saved cache, even for an empty index."
   (when tiles--cache-save-timer
     (cancel-timer tiles--cache-save-timer)
     (setq tiles--cache-save-timer nil))
-  (when (and tiles-cache-file
-             tiles--cache-loaded
-             tiles--cache-dirty
-             (> (hash-table-count tiles--cache) 0))
-    (let ((file (expand-file-name tiles-cache-file))
-          tmp)
+  (when (and tiles-cache-file tiles--cache-loaded tiles--cache-dirty)
+    (let ((file (expand-file-name tiles-cache-file)))
       (condition-case err
-          (let (entries)
-            (maphash (lambda (file v) (push (cons file v) entries))
-                     tiles--cache)
+          (progn
             (make-directory (file-name-directory file) t)
-            (setq tmp (make-temp-file (concat file ".")))
-            (with-temp-buffer
-              ;; utf-8-emacs writes any character, and a coding system
-              ;; given here is never asked for (`prin1' escapes raw bytes).
-              (insert ";; -*- coding: utf-8-emacs-unix -*-\n")
-              (let ((print-level nil) (print-length nil) (print-circle nil))
-                (prin1 (list :version 1 :entries entries) (current-buffer)))
-              (let ((coding-system-for-write 'utf-8-emacs-unix))
-                (write-region nil nil tmp nil 'silent)))
-            (rename-file tmp file t)
-            (setq tmp nil
-                  tiles--cache-dirty nil))
+            (tiles--with-writer-lock file (lambda () (tiles--write-disk-cache file))))
         (error
+         (tiles--cache-changed)
          (message "Tiles: failed to save cache to %s: %s"
-                  tiles-cache-file (error-message-string err))))
-      (when tmp
-        (ignore-errors (delete-file tmp))))))
+                  file (error-message-string err)))))))
 
-(defun tiles--ensure-index ()
-  "Ensure the reverse index covers all current on-disk notes.
-Loads the persistent cache, parses any uncached files, evicts entries
-whose files have disappeared, and installs `file-notify' watches."
+(defun tiles--ensure-index (&optional files)
+  "Ensure the reverse index covers the current notes, optionally given as FILES.
+On kqueue a directory watch misses writes to an existing file.  Check
+mtimes there and when watches could not be installed, without opening a
+separate file descriptor for every note."
   (tiles--load-disk-cache-once)
-  (unless tiles--index-complete
-    (let ((files (tiles--get-all-tile-files)))
-      (dolist (file files)
-        (tiles--parse-note-file file))
-      (tiles--index-finish files))))
+  (cond
+   ((not tiles--index-complete)
+    (let ((notes (or files (tiles--get-all-tile-files))))
+      (dolist (file notes) (tiles--parse-note-file file))
+      (tiles--index-finish notes)))
+   ((and tiles-watch-files tiles--check-mtimes)
+    (tiles--check-index-mtimes files))))
+
+(defun tiles--check-index-mtimes (files)
+  "Refresh changed notes in FILES, or walk the note directories if nil.
+Reading names and attributes together avoids sorting the whole tree
+and calling `file-attributes' separately for every note on each search."
+  (let ((count 0))
+    (cl-labels
+        ((check (file attrs)
+           (when-let* ((mtime (file-attribute-modification-time attrs)))
+             (cl-incf count)
+             (unless (equal mtime (car (gethash file tiles--cache)))
+               (tiles--reindex-file file)
+               (tiles--archive-note-later file))))
+         (walk (dir)
+           (dolist (entry (directory-files-and-attributes
+                           dir t directory-files-no-dot-files-regexp t 'integer))
+             (let ((path (car entry)) (attrs (cdr entry)))
+               (cond
+                ((eq t (file-attribute-type attrs))
+                 (unless (tiles--no-notes-path-p path) (walk path)))
+                ((tiles--tile-file-p path) (check path attrs)))))))
+      (cond (files (dolist (file files) (check file (file-attributes file))))
+            ((file-directory-p tiles-directory) (walk tiles-directory))))
+    ;; Additions have already been indexed.  Only deletions need a list
+    ;; of surviving paths to evict the obsolete entries.
+    (when (> (hash-table-count tiles--cache) count)
+      (tiles--index-finish (or files (tiles--get-all-tile-files))))))
 
 (defun tiles--index-finish (files)
   "Mark the index complete, FILES being every note on disk, all parsed.
@@ -944,37 +1174,32 @@ Evicts the cached notes not in FILES and installs the file watches."
     (when tiles-watch-files
       (tiles--start-file-watch))))
 
-(defun tiles--files-with-tag-substring (qtag)
-  "Return files whose tags contain QTAG as a substring."
-  (let (out)
-    (maphash (lambda (tag files)
-               (when (string-match-p (regexp-quote qtag) tag)
+(defun tiles--files-with-substring (index text)
+  "Return files whose keys in INDEX contain the literal substring TEXT."
+  (let ((pattern (regexp-quote text)) out)
+    (maphash (lambda (key files)
+               (when (string-match-p pattern key)
                  (setq out (append files out))))
-             tiles--tag-index)
+             index)
     (delete-dups out)))
 
-(defun tiles--files-with-keyword-substring (qkw)
-  "Return files whose keywords contain QKW (normalized) as a substring."
-  (let ((normalized (tiles--normalize-keyword qkw))
-        out)
-    (maphash (lambda (kw files)
-               (when (string-match-p (regexp-quote normalized) kw)
-                 (setq out (append files out))))
-             tiles--keyword-index)
-    (delete-dups out)))
+(defun tiles--files-with-keyword-substring (keyword)
+  "Return files matching KEYWORD after normalization."
+  (tiles--files-with-substring tiles--keyword-index (tiles--normalize-keyword keyword)))
 
-(defun tiles--files-matching-tag-query (query-and-groups)
+(defun tiles--files-matching-tag-query (query-and-groups &optional all-files)
   "Return files matching tag QUERY-AND-GROUPS via the reverse index.
+ALL-FILES, if supplied, lists all notes for index validation.
 AND within each group, OR across groups."
-  (tiles--ensure-index)
+  (tiles--ensure-index all-files)
   (let (result)
     (dolist (and-group query-and-groups)
       (when and-group
-        (let ((files (tiles--files-with-tag-substring (car and-group))))
+        (let ((files (tiles--files-with-substring tiles--tag-index (car and-group))))
           (dolist (qtag (cdr and-group))
             (setq files (seq-intersection
                          files
-                         (tiles--files-with-tag-substring qtag)
+                         (tiles--files-with-substring tiles--tag-index qtag)
                          #'equal)))
           (setq result (append files result)))))
     (delete-dups result)))
@@ -1003,11 +1228,12 @@ indexed files."
         (setq files (seq-difference files excluded #'equal))))
     files))
 
-(defun tiles--files-matching-keyword-query (query-and-groups)
+(defun tiles--files-matching-keyword-query (query-and-groups &optional all-files)
   "Return files matching keyword QUERY-AND-GROUPS via the reverse index.
+ALL-FILES, if supplied, lists all notes for index validation.
 QUERY-AND-GROUPS is the output of `tiles--parse-keyword-query'.
 AND within each group, OR across groups; `!'-prefixed terms negate."
-  (tiles--ensure-index)
+  (tiles--ensure-index all-files)
   (let (out)
     (dolist (and-group query-and-groups)
       (when and-group
@@ -1043,7 +1269,9 @@ new subfolder created inside one of them is noticed."
 (defun tiles--start-file-watch ()
   "Install `file-notify' watches for all current note directories.
 Replaces any watches installed by a previous call."
+  (setq tiles--check-mtimes t)
   (when (require 'filenotify nil t)
+    (setq tiles--check-mtimes (featurep 'kqueue))
     (tiles--stop-file-watch)
     (dolist (dir (tiles--watched-directories))
       (condition-case nil
@@ -1051,7 +1279,7 @@ Replaces any watches installed by a previous call."
                        dir '(change attribute-change)
                        #'tiles--handle-file-event)))
             (push (cons dir desc) tiles--file-watches))
-        (file-notify-error nil)))))
+        (file-notify-error (setq tiles--check-mtimes t))))))
 
 (defun tiles--stop-file-watch ()
   "Remove all active `file-notify' watches."
@@ -1062,44 +1290,28 @@ Replaces any watches installed by a previous call."
 (defun tiles--tile-file-p (path)
   "Return non-nil if PATH names a TILES note file."
   (and (stringp path)
-       (string-match-p "T[0-9]\\{14\\}\\.org\\'" path)))
+       (string-match-p "\\`T[0-9]\\{14\\}\\.org\\'" (file-name-nondirectory path))))
 
 (defun tiles--handle-file-event (event)
   "React to a `file-notify' EVENT touching a tile file."
-  (let ((action (nth 1 event))
-        (file (nth 2 event))
-        (file2 (nth 3 event)))
-    (cond
-     ((eq action 'deleted)
-      (when (tiles--tile-file-p file)
-        (tiles--evict-file file)))
-     ((eq action 'renamed)
-      (when (tiles--tile-file-p file)
-        (tiles--evict-file file))
-      (when (tiles--tile-file-p file2)
-        (remhash file2 tiles--cache)
-        (when (file-exists-p file2)
-          (tiles--parse-note-file file2)
-          (tiles--archive-note-later file2))))
-     ((memq action '(changed attribute-changed))
-      (when (tiles--tile-file-p file)
-        (remhash file tiles--cache)
-        (when (eq action 'changed)
-          (tiles--archive-note-later file))))
-     ((eq action 'created)
+  (let* ((action (nth 1 event))
+         (old (nth 2 event))
+         (file (if (eq action 'renamed) (nth 3 event) old)))
+    (when (memq action '(deleted renamed))
+      (cond ((tiles--tile-file-p old) (tiles--evict-file old))
+            ((assoc old tiles--file-watches) (setq tiles--index-complete nil))))
+    (when (and (memq action '(created renamed changed attribute-changed))
+               file (not (tiles--no-notes-path-p file)))
       (cond
        ((tiles--tile-file-p file)
-        (when (file-exists-p file)
-          (tiles--parse-note-file file)
+        (when (and (tiles--reindex-file file) (not (eq action 'attribute-changed)))
           (tiles--archive-note-later file)))
-       ;; A new folder may hold notes, but the web archives and the
-       ;; attached files never do.
-       ((and file (file-directory-p file) (not (tiles--no-notes-path-p file)))
+       ((and (memq action '(created renamed)) (file-directory-p file))
+        ;; The directory may have arrived with notes before a watch was set.
         (setq tiles--index-complete nil)
-        ;; It is not watched yet, so look at the notes it came with.
         (when tiles-archive-urls
           (dolist (note (directory-files-recursively file "^T[0-9]\\{14\\}\\.org$"))
-            (tiles--archive-note-later note)))))))))
+            (tiles--archive-note-later note))))))))
 
 (add-hook 'kill-emacs-hook #'tiles--save-disk-cache)
 
@@ -1194,19 +1406,22 @@ the only ones read here."
           (tiles--parse-note-file file)))
       (tiles--index-finish files))))
 
+(defconst tiles--paragraph-separator "\n\\(?:[ \t\r]*\n\\)+"
+  "One or more blank lines between paragraphs, including indented lines.")
+
 (defun tiles--private-paragraph-p (paragraph)
-  "Return non-nil if PARAGRAPH start with &&."
+  "Return non-nil if PARAGRAPH starts with &&."
   (string-prefix-p "&&" (string-trim-left paragraph)))
 
 (defun tiles--strip-private-paragraphs (content)
   "Remove paragraphs starting with && from CONTENT."
-  (let* ((paras (split-string content "\n\n+" t))
+  (let* ((paras (split-string content tiles--paragraph-separator t))
          (public (seq-remove #'tiles--private-paragraph-p paras)))
     (mapconcat #'identity public "\n\n")))
 
 (defun tiles--extract-private-paragraphs (content)
   "Extract paragraphs starting with && from CONTENT, with && prefix removed."
-  (let* ((paras (split-string content "\n\n+" t))
+  (let* ((paras (split-string content tiles--paragraph-separator t))
          (private (seq-filter #'tiles--private-paragraph-p paras)))
     (mapcar (lambda (p) (string-trim (substring (string-trim-left p) 2)))
             private)))
@@ -1234,11 +1449,10 @@ Hyphens are normalized to spaces so \"Falcon-9\" and \"Falcon 9\" are equivalent
     (mapcar (lambda (part) (split-string part "/" t))
             or-parts)))
 
-(defun tiles--tag-present-p (qtag note-tags)
-  "Check if QTAG matches any tag in NOTE-TAGS."
-  (seq-some (lambda (ntag)
-              (string-match-p (regexp-quote qtag) ntag))
-            note-tags))
+(defun tiles--contains-term-p (term words)
+  "Return non-nil if TERM occurs as a literal substring of any of WORDS."
+  (let ((pattern (regexp-quote term)))
+    (seq-some (lambda (word) (string-match-p pattern word)) words)))
 
 (defun tiles--note-matches-tag-p (note-data query-and-groups)
   "Check if NOTE-DATA matches QUERY-AND-GROUPS.
@@ -1249,7 +1463,7 @@ notes with both b218 AND lx2026, OR notes with misc."
   (let ((note-tags (plist-get note-data :tags)))
     (seq-some (lambda (and-group)
                 (seq-every-p (lambda (qtag)
-                               (tiles--tag-present-p qtag note-tags))
+                               (tiles--contains-term-p qtag note-tags))
                              and-group))
               query-and-groups)))
 
@@ -1271,13 +1485,6 @@ For example, \"foo/!bar baz\" parses to
                     (split-string part "/" t)))
           (split-string query " " t)))
 
-(defun tiles--keyword-present-p (qkw note-keywords)
-  "Return non-nil if QKW (after normalization) matches any of NOTE-KEYWORDS."
-  (let ((normalized (tiles--normalize-keyword qkw)))
-    (seq-some (lambda (nkw)
-                (string-match-p (regexp-quote normalized) nkw))
-              note-keywords)))
-
 (defun tiles--note-matches-keyword-p (note-data query-and-groups)
   "Check if NOTE-DATA matches QUERY-AND-GROUPS.
 QUERY-AND-GROUPS is the output of `tiles--parse-keyword-query': a list
@@ -1289,7 +1496,8 @@ groups are OR'd together."
      (lambda (and-group)
        (seq-every-p
         (lambda (term)
-          (let ((has (tiles--keyword-present-p (cdr term) note-keywords)))
+          (let ((has (tiles--contains-term-p (tiles--normalize-keyword (cdr term))
+                                             note-keywords)))
             (if (car term) (not has) has)))
         and-group))
      query-and-groups)))
@@ -1372,11 +1580,18 @@ nil if NOTE is not in `tiles-directory'."
 
 (defun tiles--no-notes-path-p (path)
   "Return non-nil if PATH is in a folder where no note is ever kept.
-Those are the web archives (warc/) and the attached files (attach/):
-the note scan never looks in them, and new folders there are not new
-note folders.  An attached file named like a note is not a note."
+Skip web archives, attachments and temporary bulk rename files."
   (or (tiles--archive-path-p path)
-      (tiles--attach-path-p path)))
+      (tiles--attach-path-p path)
+      (string-prefix-p (file-name-as-directory (tiles--rename-directory))
+                       (file-name-as-directory (expand-file-name path)))))
+
+(defun tiles--note-in-directory-p (file)
+  "Return non-nil if FILE is a note under `tiles-directory'."
+  (and (tiles--tile-file-p file)
+       (string-prefix-p (file-name-as-directory (expand-file-name tiles-directory))
+                        (expand-file-name file))
+       (not (tiles--no-notes-path-p file))))
 
 (defun tiles--archive-suffix (n)
   "Return the letters added to the name of a note for its Nth web archive.
@@ -1622,19 +1837,21 @@ a list of (URL . REASON) for the others."
                                     missed ", "))
                ""))))
 
-(defun tiles--archive-rename (note new-note)
-  "Rename the web archives of NOTE after NEW-NOTE, the note's new name."
+(defun tiles--archive-rename (note new-note move)
+  "Use MOVE to rename each web archive of NOTE after NEW-NOTE."
   (let ((dir (tiles--note-archive-directory new-note))
         (base (file-name-base note)))
     (when dir
       (dolist (file (tiles--note-archives note))
         (make-directory dir t)
-        (rename-file file (expand-file-name
-                           (concat (file-name-base new-note)
-                                   (substring (file-name-nondirectory file)
-                                              (length base)))
-                           dir)))))
-  ;; Pages still being fetched are saved under the new name.
+        (funcall move file
+                 (expand-file-name
+                  (concat (file-name-base new-note)
+                          (substring (file-name-nondirectory file) (length base)))
+                  dir))))))
+
+(defun tiles--archive-retarget (note new-note)
+  "Retarget downloads and results from NOTE to NEW-NOTE."
   (let ((note (expand-file-name note)))
     (dolist (job (cons tiles--archive-current tiles--archive-queue))
       (when (equal (car job) note)
@@ -1744,7 +1961,7 @@ Hidden files, such as .DS_Store, and folders are not attachments."
   "Return the file in DIR for a file called NAME, under a name not taken.
 That is NAME, or NAME with -2, -3... before its extension."
   (let ((base (file-name-sans-extension name))
-        (extension (file-name-extension name t))
+        (extension (or (file-name-extension name t) ""))
         (candidate name)
         (n 1))
     (while (file-exists-p (expand-file-name candidate dir))
@@ -1788,7 +2005,7 @@ listed below it; RET on one opens it.  Return the attached copy."
       (user-error "Only files can be attached: %s" file))
     (make-directory dir t)
     (let ((target (tiles--attach-free-name dir (file-name-nondirectory file))))
-      (copy-file file target nil t)
+      (tiles--publish-file target nil (lambda (tmp) (copy-file file tmp t t)))
       (when-let* ((buffer (get-file-buffer note)))
         (with-current-buffer buffer
           (tiles--archive-list-show)))
@@ -1842,19 +2059,19 @@ and `tiles-archive-exclude-file-types')" url))
                url (tiles--note-label note))
       url)))
 
-(defun tiles--attach-rename (note new-note)
-  "Move the files attached to NOTE to the folder of NEW-NOTE, its new name."
+(defun tiles--attach-rename (note new-note move)
+  "Use MOVE to move attachments from NOTE to NEW-NOTE."
   (let ((old (tiles--note-attach-directory note))
         (new (tiles--note-attach-directory new-note)))
     (when (and old new (not (equal old new)) (file-directory-p old))
       (if (file-exists-p new)
-          ;; Not expected, but nothing is overwritten: file by file.
+          ;; Include hidden files and never recursively delete leftovers.
           (progn
-            (dolist (file (directory-files old t "\\`[^.]"))
-              (rename-file file (tiles--attach-free-name new (file-name-nondirectory file))))
-            (ignore-errors (delete-directory old t)))
+            (dolist (file (directory-files old t directory-files-no-dot-files-regexp))
+              (funcall move file (tiles--attach-free-name new (file-name-nondirectory file))))
+            (ignore-errors (delete-directory old)))
         (make-directory (file-name-directory (directory-file-name new)) t)
-        (rename-file (directory-file-name old) (directory-file-name new))))))
+        (funcall move (directory-file-name old) (directory-file-name new))))))
 
 (defun tiles--attach-delete (note)
   "Delete the files attached to NOTE, with their folder.
@@ -1871,16 +2088,13 @@ application the system has for them (see `org-file-apps')."
     (user-error "No such file any more: %s" file))
   (org-open-file file))
 
-;;;; The list of web archives below a note
+;;;; Lists below a note
 
 ;; A note visited in a buffer shows the pages archived from its links
 ;; (while `tiles-archive-urls' is on), then the files attached to it,
-;; below its tag line.  The list is read-only text in the buffer, so
-;; point can move onto it, but it is never written to the note's file:
-;; `tiles--archive-list-annotate' leaves it out of every save and
-;; auto-save.
-
-(defvar tiles--similar-region-start)
+;; then any similar notes requested with m.  These lists are read-only
+;; text so point can move onto them.  `tiles--archive-list-annotate'
+;; leaves them out of every save and auto-save.
 
 (defface tiles-archive-list
   '((t :inherit shadow))
@@ -1892,6 +2106,16 @@ application the system has for them (see `org-file-apps')."
 ;; The list stays in the buffer when its major mode is set again, so
 ;; this must stay too, or the list would be saved with the note.
 (put 'tiles--archive-list 'permanent-local t)
+
+(defvar-local tiles--similar-region nil
+  "Markers (START . END) of the similar notes following the archive list.")
+(put 'tiles--similar-region 'permanent-local t)
+
+(defun tiles--note-end ()
+  "Return the end of the actual note, before any lists shown below it."
+  (if-let* ((first (or tiles--archive-list tiles--similar-region)))
+      (marker-position (car first))
+    (point-max)))
 
 (defvar tiles-archive-list-map
   (let ((map (make-sparse-keymap)))
@@ -1980,7 +2204,7 @@ Run again when the window changes size (`window-configuration-change-hook')."
                                 (truncate-string-to-width address width nil nil "…"))))))))))
 
 (defmacro tiles--without-visiting (&rest body)
-  "Run BODY, which changes the list of web archives, as a silent change.
+  "Run BODY, which changes the lists below a note, as a silent change.
 It leaves no undo entry, keeps the modified flag, and does not count as
 editing the file: that would lock it, or ask what to do if the file
 changed on disk.  The change hooks still run, so Org keeps track."
@@ -1994,7 +2218,8 @@ changed on disk.  The change hooks still run, so Org keeps track."
      (restore-buffer-modified-p modified)))
 
 (defun tiles--archive-list-remove ()
-  "Remove the list of web archives from the current buffer."
+  "Remove the lists below the note before refreshing or reverting it."
+  (tiles--similar-clear)
   (when tiles--archive-list
     ;; Widened, since the note may be narrowed to a part before the list.
     (save-restriction
@@ -2012,16 +2237,10 @@ changed on disk.  The change hooks still run, so Org keeps track."
 Replace the list shown already, if any.  Shows nothing if the buffer
 does not visit a note in `tiles-directory', or the note has nothing to
 list (archives are listed only while `tiles-archive-urls' is on)."
-  (if (not (and buffer-file-name
-                (tiles--tile-file-p buffer-file-name)
-                (tiles--note-archive-directory buffer-file-name)))
+  (if (not (tiles--note-in-directory-p buffer-file-name))
       (tiles--archive-list-remove)
     (save-excursion
       (tiles--archive-list-remove)
-      ;; The list goes right below the note: similar notes shown in a
-      ;; read-only buffer are hidden first (m shows them again).
-      (when tiles--similar-region-start
-        (tiles--similar-clear))
       (when-let* ((text (tiles--archive-list-text buffer-file-name)))
         (tiles--without-visiting
           (save-restriction
@@ -2042,7 +2261,7 @@ list (archives are listed only while `tiles-archive-urls' is on)."
               (goto-char (point-max))
               (let ((start (point)))
                 (insert (propertize (concat (if line-end "\n" "\n\n") text)
-                                    'read-only t 'tiles-archive-list t))
+                                    'read-only t 'tiles-note-list t))
                 (tiles--archive-list-decorate start (point))
                 ;; Text typed at the end of the note goes before the list.
                 (setq tiles--archive-list (cons (copy-marker start t) (point-marker)))))))
@@ -2052,17 +2271,18 @@ list (archives are listed only while `tiles-archive-urls' is on)."
           (font-lock-flush))))))
 
 (defun tiles--archive-list-annotate (start end)
-  "Leave the list of web archives out of what is written to the file.
+  "Leave the lists below a note out of what is written to the file.
+The archive and attachment list and the similar notes are contiguous.
 For `write-region-annotate-functions': when the text from START to END
 includes the list, make a copy of it without the list current, which is
 then written instead."
-  (when (and tiles--archive-list (not (stringp start)))
+  (when (and (or tiles--archive-list tiles--similar-region) (not (stringp start)))
     (save-restriction
       (widen)
       (let* ((start (or start (point-min)))
              (end (or end (point-max)))
-             (list-start (marker-position (car tiles--archive-list)))
-             (list-end (marker-position (cdr tiles--archive-list))))
+             (list-start (tiles--note-end))
+             (list-end (marker-position (cdr (or tiles--similar-region tiles--archive-list)))))
         (when (and (< start list-end) (< list-start end))
           (let ((text (concat (if (< start list-start)
                                   (buffer-substring-no-properties start list-start)
@@ -2088,18 +2308,53 @@ For `find-file-hook' and `after-revert-hook'."
   (when (and buffer-file-name (tiles--tile-file-p buffer-file-name))
     (tiles--archive-list-show)))
 
-(defun tiles--archive-list-remove-for-export (_backend)
-  "Leave the list of web archives out of an Org export.
-For `org-export-before-processing-functions', which run in the copy of
-the buffer that is exported: web archives never go to a website or a
-newsletter."
-  (let ((inhibit-read-only t)
-        (start (point-min)))
-    (while (setq start (text-property-any start (point-max) 'tiles-archive-list t))
-      (delete-region start (or (next-single-property-change start 'tiles-archive-list)
-                               (point-max))))))
+(defun tiles--prepare-export (_backend)
+  "Remove generated lists and private paragraphs from Org's export copy."
+  (when (tiles--note-in-directory-p buffer-file-name)
+    ;; Even a region export can start inside a private paragraph.  Org
+    ;; also serializes the whole buffer for an asynchronous export.
+    (save-excursion
+      (save-restriction
+        (widen)
+        (let ((inhibit-read-only t)
+              (start (point-min)))
+          (while (setq start (text-property-any start (point-max) 'tiles-note-list t))
+            (delete-region start (or (next-single-property-change start 'tiles-note-list)
+                                     (point-max))))
+          (goto-char (point-min))
+          (while (< (point) (point-max))
+            (let ((beg (point)))
+              (unless (re-search-forward tiles--paragraph-separator nil t)
+                (goto-char (point-max)))
+              (when (tiles--private-paragraph-p
+                     (buffer-substring-no-properties beg (point)))
+                (delete-region beg (point))))))))))
 
-(add-hook 'org-export-before-processing-functions #'tiles--archive-list-remove-for-export)
+(add-hook 'org-export-before-processing-functions #'tiles--prepare-export)
+
+(declare-function org-export-copy-buffer "ox")
+
+(defun tiles--async-export (start &rest args)
+  "Call START with ARGS after filtering the copy sent to an Org subprocess.
+The child may not have TILES loaded, and Org drops text properties
+when serializing the note, including those marking generated lists."
+  (if (not (tiles--note-in-directory-p buffer-file-name))
+      (apply start args)
+    (let ((copy (org-export-copy-buffer))
+          (root tiles-directory))
+      (unwind-protect
+          (with-current-buffer copy
+            ;; Org only transfers a subset of buffer-local variables.
+            (setq-local tiles-directory root)
+            (tiles--prepare-export nil)
+            (apply start args))
+        (when (buffer-live-p copy)
+          (with-current-buffer copy
+            (set-buffer-modified-p nil)
+            (kill-buffer copy)))))))
+
+;; Advice can be added (and removed) before ox defines the function.
+(advice-add 'org-export-async-start :around #'tiles--async-export)
 
 (add-hook 'find-file-hook #'tiles--archive-list-maybe-show)
 ;; Reverting compares the buffer with the file, so the list is taken
@@ -2271,11 +2526,7 @@ shown below the note (archives, attached files, similar notes) are not
 part of the note.  Return nil if that line does not follow a blank
 line, or is an && line."
   (save-excursion
-    (goto-char (or (and tiles--archive-list
-                        (marker-position (car tiles--archive-list)))
-                   (and (markerp tiles--similar-region-start)
-                        (marker-position tiles--similar-region-start))
-                   (point-max)))
+    (goto-char (tiles--note-end))
     (skip-chars-backward " \t\n")
     (forward-line 0)
     (when (and (not (bobp))
@@ -2297,14 +2548,34 @@ the note has no tag line after a blank line, or no text above it."
       (unless (bobp)
         (pos-eol)))))
 
+(defun tiles--private-paragraph-end (pos)
+  "Return the end of the private paragraph POS would split, or nil."
+  (save-excursion
+    (save-restriction
+      (widen)
+      (goto-char pos)
+      (beginning-of-line)
+      (unless (looking-at-p "[ \t\r]*$")
+        (goto-char (if (re-search-backward tiles--paragraph-separator nil t)
+                       (match-end 0)
+                     (point-min)))
+        (skip-chars-forward " \t\r\n")
+        (when (and (> pos (point)) (looking-at-p "&&"))
+          (if (re-search-forward tiles--paragraph-separator nil t)
+              (match-beginning 0)
+            (point-max)))))))
+
 (defun tiles--insert-paragraph-at (pos paragraph)
   "Insert PARAGRAPH at POS, as a paragraph of its own; return its end.
 Spaces and tabs around POS are removed, and line breaks added where
 needed so that a blank line separates PARAGRAPH from the text before
-and after it: POS within a paragraph splits it."
+and after it.  Split a public paragraph at POS, but insert after a
+private one so its continuation stays private."
   (save-excursion
-    (goto-char pos)
-    (delete-horizontal-space)
+    (if-let* ((end (tiles--private-paragraph-end pos)))
+        (goto-char end)
+      (goto-char pos)
+      (delete-horizontal-space))
     (let ((before (cond ((bobp) "")
                         ((not (bolp)) "\n\n")
                         ((save-excursion (forward-line -1) (looking-at-p "[ \t]*$")) "")
@@ -2322,13 +2593,30 @@ and after it: POS within a paragraph splits it."
   "Return the text of NOTE, as its buffer has it if one visits it."
   (if-let* ((buffer (get-file-buffer note)))
       (with-current-buffer buffer
-        (buffer-substring-no-properties
-         (point-min)
-         (or (and tiles--archive-list (marker-position (car tiles--archive-list)))
-             (point-max))))
+        (buffer-substring-no-properties (point-min) (tiles--note-end)))
     (with-temp-buffer
       (insert-file-contents note)
       (buffer-string))))
+
+(defun tiles--publish-file (file replace writer)
+  "Have WRITER fill a temporary file, then publish it as FILE.
+When REPLACE is nil, never overwrite a file created in the meantime."
+  (when (or (file-directory-p file) (and replace (not (file-writable-p file))))
+    (user-error "Cannot write %s" file))
+  (let ((target (if replace (file-truename file) file))
+        tmp)
+    (unwind-protect
+        (condition-case err
+            (progn
+              (setq tmp (make-nearby-temp-file
+                         (expand-file-name ".tiles-" (file-name-directory target))))
+              (funcall writer tmp)
+              (when replace (set-file-modes tmp (file-modes target)))
+              (rename-file tmp target replace)
+              (setq tmp nil))
+          (file-error
+           (signal (car err) (list (format "Cannot write %s" file) (error-message-string err)))))
+      (when tmp (ignore-errors (delete-file tmp))))))
 
 (defun tiles--note-add-paragraph (note paragraph &optional pos)
   "Add PARAGRAPH to NOTE, at the end of its text, before its tag line.
@@ -2352,7 +2640,9 @@ Return non-nil if the note was saved."
                 (goto-char (or (tiles--note-content-end) (funcall missing)))
                 (insert "\n\n" paragraph)))
             (when saved
-              (save-buffer))
+              (let ((file-precious-flag t)
+                    (file-preserve-symlinks-on-save t))
+                (save-buffer)))
             saved))
       (with-temp-buffer
         (insert-file-contents note)
@@ -2364,7 +2654,7 @@ Return non-nil if the note was saved."
                  (if (memq (coding-system-base coding) '(undecided prefer-utf-8))
                      (coding-system-change-text-conversion coding 'utf-8)
                    coding)))
-            (write-region nil nil note nil 'silent))))
+            (tiles--publish-file note t (lambda (tmp) (write-region nil nil tmp nil 'silent))))))
       ;; As saving a buffer would: the dashboard line, then new links.
       (tiles--refresh-note-line note)
       (tiles--archive-note note)
@@ -2377,11 +2667,12 @@ The reference is looked up through doi.org, in the APA style, and added
 as a paragraph of two lines: \"&& doi:\" and the DOI, then the
 reference, on one line, without the DOI's address.
 
-In the buffer visiting NOTE, the paragraph goes at point, with a blank
-line before and after it (point within a paragraph splits it), and
-point goes after it.  From the dashboard, or with point on the tag line
-or below it, the paragraph goes at the end of the note's text, before
-the tag line.
+In the buffer visiting NOTE, insert at point with a blank line before
+and after the reference.  This splits a public paragraph.  Inside a
+private paragraph, insert after the whole paragraph.  Point ends up
+after the reference.  From the dashboard, or with point on the tag
+line or below it, insert at the end of the note's text, before the
+tag line.
 
 The paragraph is part of the note, shown when the note is edited or
 expanded with TAB in the dashboard, but not in previews, stitched views
@@ -2422,19 +2713,12 @@ the paragraph."
 
 ;;; Tag-line fontification
 
-(defvar tiles--similar-region-start)
-
 (defun tiles--tag-line-matcher (limit)
   "Font-lock matcher for the tag line (last non-empty line) in a tiles note.
 Only matches when preceded by a blank line, per the TILES note format.
 Searches up to LIMIT.  Returns non-nil and sets match data if found."
   (let ((tag-line-pos nil)
-        ;; The web archives, then similar notes, may follow the note.
-        (search-end (or (and tiles--archive-list
-                             (marker-position (car tiles--archive-list)))
-                        (and (markerp tiles--similar-region-start)
-                             (marker-position tiles--similar-region-start))
-                        (point-max))))
+        (search-end (tiles--note-end)))
     (save-excursion
       (goto-char search-end)
       (skip-chars-backward " \t\n")
@@ -2451,9 +2735,12 @@ Searches up to LIMIT.  Returns non-nil and sets match data if found."
       (goto-char tag-line-pos)
       (looking-at "^\\(.+\\)$"))))
 
+(defconst tiles--tag-line-keywords '((tiles--tag-line-matcher 1 'tiles-tags t))
+  "Font lock rules added to note buffers.")
+
 (defun tiles--enable-tag-line-fontification ()
   "Enable red tag-line highlighting in the current buffer."
-  (font-lock-add-keywords nil '((tiles--tag-line-matcher 1 'tiles-tags t)))
+  (font-lock-add-keywords nil tiles--tag-line-keywords)
   (when font-lock-mode
     (font-lock-flush)))
 
@@ -2529,11 +2816,12 @@ PROMPT overrides the default prompt string."
    ((tiles--tags-required-one-of-p)
     (let ((pr (or prompt (format "Tags (at least one of: %s): "
                                  (tiles--tags-required-description)))))
-      (read-string pr)))
+      (completing-read pr (tiles--tags-required-candidates) nil nil)))
    (t (read-string (or prompt "Tags (separated by /): ")))))
 
 ;;; Capture Mode
 
+;;;###autoload
 (defun tiles-insert-tag ()
   "Insert a tag at point using minibuffer completion.
 In `inhibit' mode, displays a message instead.
@@ -2563,6 +2851,7 @@ Set tiles-tag-mode to 'unrestricted or a tag list to enable them.")
   (let ((map (make-sparse-keymap)))
     (define-key map (kbd "C-c C-c") #'tiles-capture-save)
     (define-key map (kbd "C-c C-k") #'tiles-capture-cancel)
+    (define-key map (kbd "C-c m t") #'tiles-insert-tag)
     map)
   "Keymap for `tiles-capture-mode'.")
 
@@ -2576,91 +2865,79 @@ Set tiles-tag-mode to 'unrestricted or a tag list to enable them.")
 
 ;;;###autoload
 (defun tiles-new ()
-  "Create a new TILES note."
+  "Create a new TILES note or resume the unfinished capture."
   (interactive)
   (tiles--ensure-directory)
-  (let ((buf (get-buffer-create "*TILES New Note*")))
-    (switch-to-buffer buf)
-    (erase-buffer)
-    (org-mode)
-    (tiles-capture-mode 1)
-    (insert "\n\n")
-    (goto-char (point-min))
-    (when tiles-focus-default
-      (tiles-focus-mode 1))
-    (if (tiles--tags-inhibited-p)
-        (message "TILES: Write your note, then C-c C-c to save (C-c C-k to cancel)")
-      (message "Write your note, prepend with && any meta paragraph (optional), place tag(s) on the last line (separated by /), then hit C-c"))))
+  (let* ((name "*TILES New Note*")
+         (draft (get-buffer name)))
+    (switch-to-buffer (or draft name))
+    (if draft
+        (message "Resumed draft.  C-c C-c to save, C-c C-k to cancel")
+      (org-mode)
+      (tiles-capture-mode 1)
+      (insert "\n\n")
+      (goto-char (point-min))
+      (when tiles-focus-default
+        (tiles-focus-mode 1))
+      (if (tiles--tags-inhibited-p)
+          (message "TILES: Write your note, then C-c C-c to save (C-c C-k to cancel)")
+        (message "Write your note, prefix private paragraphs with &&, put tags on the last line, then C-c C-c to save")))))
 
 ;;;###autoload
 (defalias 'tiles-capture #'tiles-new
   "Alias for `tiles-new'.")
 
+(defun tiles--write-new-note (text)
+  "Validate complete note TEXT, save and index it, and return its path."
+  (let ((valid (tiles--validate-note-format text)))
+    (unless (eq valid t) (user-error "%s" valid)))
+  (let* ((trimmed (string-trim-right text))
+         (start (1+ (cl-position ?\n trimmed :from-end t)))
+         (tags (split-string (substring trimmed start) "/" t "[ \t]+")))
+    (when (string-blank-p (substring trimmed 0 start))
+      (user-error "Note content cannot be empty"))
+    (unless tags (user-error "Tags cannot be empty"))
+    (cond
+     ((tiles--tags-restricted-p)
+      (let ((invalid (seq-remove (lambda (tag) (member tag tiles-tag-mode)) tags)))
+        (when invalid
+          (user-error "Tag(s) not in allowed list: %s.  Allowed: %s"
+                      (string-join invalid ", ") (string-join tiles-tag-mode ", ")))))
+     ((and (tiles--tags-required-one-of-p) (not (seq-some #'tiles--tag-required-p tags)))
+      (user-error "At least one of these tags is required: %s"
+                  (tiles--tags-required-description)))))
+  (let ((file (tiles--new-note-filepath)))
+    (tiles--publish-file
+     file nil (lambda (tmp)
+                (write-region text nil tmp nil 'silent)
+                (set-file-modes tmp (logand #o666 (default-file-modes)))))
+    (tiles--reindex-file file)
+    (tiles--archive-note file)
+    file))
+
+(defun tiles--with-tags (content tags)
+  "Append a separate line of TAGS to CONTENT without editing the draft."
+  (when (or (null tags) (string-blank-p tags) (string-match-p "[\r\n]" tags))
+    (user-error "Enter tags on a single nonempty line"))
+  (concat (string-trim-right content "\n+") "\n\n" tags "\n"))
+
 (defun tiles-capture-save ()
   "Save the current TILES capture buffer as a new note."
   (interactive)
-  (let ((content (buffer-string)))
-    ;; Step 1: resolve tags per tiles-tag-mode
-    (cond
-     ((tiles--tags-inhibited-p)
-      ;; Auto-insert placeholder tag when the format is not yet valid
-      (unless (eq (tiles--validate-note-format content) t)
-        (goto-char (point-max))
-        (unless (looking-back "\n\n" nil)
-          (unless (looking-back "\n" nil) (insert "\n"))
-          (insert "\n"))
-        (insert "-\n")
-        (setq content (buffer-string))))
-     (t
-      ;; Prompt for tags if missing
-      (let ((valid (tiles--validate-note-format content)))
-        (unless (eq valid t)
-          (let ((tags (tiles--prompt-for-tags (format "%s. Add tags: " valid))))
-            (when (or (null tags) (string-empty-p (string-trim tags)))
-              (user-error "Aborted: note needs tags"))
-            (goto-char (point-max))
-            (unless (looking-back "\n\n" nil)
-              (unless (looking-back "\n" nil) (insert "\n"))
-              (insert "\n"))
-            (insert tags "\n")
-            (setq content (buffer-string)))))))
-    ;; Step 2: final format validation
-    (let ((valid (tiles--validate-note-format content)))
-      (unless (eq valid t)
-        (user-error "%s" valid))
-      ;; Step 3: validate tags per mode
-      (when (or (tiles--tags-restricted-p) (tiles--tags-required-one-of-p))
-        (let* ((lines (split-string content "\n"))
-               (i (1- (length lines))))
-          (while (and (>= i 0) (string-empty-p (string-trim (nth i lines))))
-            (setq i (1- i)))
-          (when (>= i 0)
-            (let* ((tag-line (string-trim (nth i lines)))
-                   (tags (split-string tag-line "/" t "[ \t]+")))
-              (cond
-               ((tiles--tags-restricted-p)
-                (let ((invalid (seq-remove (lambda (tag) (member tag tiles-tag-mode)) tags)))
-                  (when invalid
-                    (user-error "Tag(s) not in allowed list: %s.  Allowed: %s"
-                                (mapconcat #'identity invalid ", ")
-                                (mapconcat #'identity tiles-tag-mode ", ")))))
-               ((tiles--tags-required-one-of-p)
-                (unless (seq-some #'tiles--tag-required-p tags)
-                  (user-error "At least one of these tags is required: %s"
-                              (tiles--tags-required-description)))))))))
-      ;; Step 4: save
-      (when (bound-and-true-p tiles-focus-mode)
-        (tiles-focus-mode -1))
-      (tiles--ensure-directory)
-      (let ((filepath (tiles--new-note-filepath)))
-        (write-region content nil filepath)
-        (tiles--archive-note filepath)
-        (tiles-capture-mode -1)
-        (kill-buffer)
-        ;; Refresh dashboard if it exists
-        (when (get-buffer tiles--notes-buffer-name)
-          (tiles-show-notes))
-        (message "Saved: %s" (file-name-nondirectory filepath))))))
+  (let* ((content (buffer-string))
+         (valid (tiles--validate-note-format content))
+         (text (cond
+                ;; With tags disabled every paragraph belongs to the user.
+                ((tiles--tags-inhibited-p) (tiles--with-tags content "-"))
+                ((eq valid t) content)
+                (t (tiles--with-tags
+                    content (tiles--prompt-for-tags (format "%s. Add tags: " valid))))))
+         (file (tiles--write-new-note text)))
+    (when (bound-and-true-p tiles-focus-mode) (tiles-focus-mode -1))
+    (tiles-capture-mode -1)
+    (kill-buffer)
+    (tiles--refresh-open-dashboard)
+    (message "Saved: %s" (file-name-nondirectory file))))
 
 (defun tiles-capture-cancel ()
   "Cancel the current TILES capture."
@@ -2700,6 +2977,7 @@ after switching away and back to a focus-mode buffer."
         (set-window-margins win margin margin)
         (set-window-fringes win 0 0)))))
 
+;;;###autoload
 (define-minor-mode tiles-focus-mode
   "Minor mode for distraction-free note editing.
 Centers the buffer content with approximately 80-character line width
@@ -2756,7 +3034,7 @@ and adds visual breathing room at the top via the header line."
     (kill-local-variable 'truncate-lines)))
 
 (defun tiles--touch-rename (filepath)
-  "Prompt to rename FILEPATH to a fresh current-time timestamp.
+  "Prompt to rename FILEPATH using the current date and time.
 On confirmation, performs the rename and evicts the old path from the
 cache.  Returns the new filepath, or nil if the user declined."
   (let* ((old-ts (tiles--filename-to-timestamp (file-name-nondirectory filepath)))
@@ -2780,58 +3058,51 @@ Must be visiting a TILES note file.  Asks for confirmation."
     (let* ((old-name (file-name-nondirectory filepath))
            (new-filepath (tiles--touch-rename filepath)))
       (when new-filepath
-        (set-visited-file-name new-filepath t t)
-        ;; Its web archives were renamed with it.
-        (tiles--archive-list-show)
-        (when (equal tiles--preview-file filepath)
-          (setq tiles--preview-file new-filepath))
-        (let ((notes-buf (get-buffer tiles--notes-buffer-name)))
-          (when notes-buf
-            (with-current-buffer notes-buf
-              (tiles-show-notes))))
+        (tiles--refresh-open-dashboard)
         (message "Renamed %s -> %s"
                  old-name (file-name-nondirectory new-filepath))))))
 
 (defun tiles--quick-save (content tags)
   "Save a note with CONTENT and TAGS (slash-separated string)."
-  (tiles--ensure-directory)
-  (let ((filepath (tiles--new-note-filepath)))
-    (write-region (concat content "\n\n" tags "\n") nil filepath)
-    (tiles--archive-note filepath)
-    (when (get-buffer tiles--notes-buffer-name)
-      (tiles-show-notes))
-    (message "Saved: %s" (file-name-nondirectory filepath))))
+  (let ((file (tiles--write-new-note
+               (tiles--with-tags content (if (tiles--tags-inhibited-p) "-" tags)))))
+    (tiles--refresh-open-dashboard)
+    (message "Saved: %s" (file-name-nondirectory file))))
 
 ;;;###autoload
-(defun tiles-quick ()
-  "Quick capture a note via the minibuffer.
+(defun tiles-quick (&optional initial)
+  "Quick capture a note via the minibuffer, starting with INITIAL text.
 Prompts for content, then tags per `tiles-tag-mode'."
   (interactive)
-  (let* ((content (read-string "Note: "))
-         (tags (tiles--prompt-for-tags)))
-    (when (string-empty-p (string-trim content))
-      (user-error "Note content cannot be empty"))
-    (when (and (not (tiles--tags-inhibited-p))
-               (or (null tags) (string-empty-p (string-trim tags))))
-      (user-error "Tags cannot be empty"))
-    (tiles--quick-save content (or tags "-"))))
+  (let ((content (read-string "Note: " initial)))
+    (when (string-blank-p content) (user-error "Note content cannot be empty"))
+    (tiles--quick-save content (tiles--prompt-for-tags))))
 
 ;;;###autoload
 (defun tiles-yank ()
   "Quick capture a note with content from clipboard.
 Pre-fills content from the kill ring, then prompts for tags."
   (interactive)
-  (let* ((clip (or (current-kill 0 t) ""))
-         (content (read-string "Note: " clip))
-         (tags (tiles--prompt-for-tags)))
-    (when (string-empty-p (string-trim content))
-      (user-error "Note content cannot be empty"))
-    (when (and (not (tiles--tags-inhibited-p))
-               (or (null tags) (string-empty-p (string-trim tags))))
-      (user-error "Tags cannot be empty"))
-    (tiles--quick-save content (or tags "-"))))
+  (tiles-quick (current-kill 0 t)))
 
 ;;; Search Functions
+
+(defun tiles--matching-files (type query &optional files)
+  "Match QUERY of TYPE against the index, validating it against FILES if given."
+  (pcase type
+    ('tag (tiles--files-matching-tag-query (tiles--parse-tag-query query) files))
+    ('keyword (tiles--files-matching-keyword-query (tiles--parse-keyword-query query) files))
+    ('exact-tag (tiles--ensure-index files) (gethash query tiles--tag-index))
+    ('exact-keyword (tiles--ensure-index files) (gethash query tiles--keyword-index))))
+
+(defun tiles--search (type query)
+  "Display results of the tag or keyword QUERY of TYPE, newest first."
+  (setq tiles--current-search-results (tiles--sort-newest-first (tiles--matching-files type query))
+        tiles--current-search-type type)
+  (if tiles--current-search-results
+      (tiles--show-search-view tiles--current-search-results)
+    (message "No matching notes found for %s: %s"
+             (if (eq type 'tag) "tags" "keywords") query)))
 
 ;;;###autoload
 (defun tiles-tag-search (query)
@@ -2851,15 +3122,7 @@ QUERY uses / for AND and space for OR.
                                  (tiles--tags-required-description))
                          (tiles--tags-required-candidates) nil nil))
                        (t (read-string "Search tags: ")))))
-  (let* ((query-tags (tiles--parse-tag-query query))
-         (results (tiles--sort-newest-first
-                   (tiles--files-matching-tag-query query-tags))))
-    (setq tiles--current-search-results results)
-    (setq tiles--current-search-query query)
-    (setq tiles--current-search-type 'tag)
-    (if results
-        (tiles--show-search-view results)
-      (message "No matching notes found for tags: %s" query))))
+  (tiles--search 'tag query))
 
 ;;;###autoload
 (defun tiles-keyword-search (query)
@@ -2870,15 +3133,7 @@ QUERY uses space for OR, `/' for AND, and a `!' prefix for NOT.
 \"foo/!bar\" matches notes containing foo but not bar.
 \"foo/bar baz\" = (foo AND bar) OR baz."
   (interactive "sSearch keywords (space=OR, /=AND, !=NOT): ")
-  (let* ((query-and-groups (tiles--parse-keyword-query query))
-         (results (tiles--sort-newest-first
-                   (tiles--files-matching-keyword-query query-and-groups))))
-    (setq tiles--current-search-results results)
-    (setq tiles--current-search-query query)
-    (setq tiles--current-search-type 'keyword)
-    (if results
-        (tiles--show-search-view results)
-      (message "No matching notes found for keywords: %s" query))))
+  (tiles--search 'keyword query))
 
 (defvar tiles-list-mode-map
   (let ((map (make-sparse-keymap)))
@@ -2916,15 +3171,12 @@ QUERY uses space for OR, `/' for AND, and a `!' prefix for NOT.
          (type-label (if (eq type 'tag) "tags" "keywords"))
          (keys (hash-table-keys items))
          (sorted (if (eq sort-type 'occurrence)
-                     (sort keys (if desc
-                                    (lambda (a b)
-                                      (let ((ca (gethash a items))
-                                            (cb (gethash b items)))
-                                        (if (= ca cb) (string< a b) (> ca cb))))
-                                  (lambda (a b)
-                                    (let ((ca (gethash a items))
-                                          (cb (gethash b items)))
-                                      (if (= ca cb) (string< a b) (< ca cb))))))
+                     (sort keys (lambda (a b)
+                                  (let ((ca (gethash a items))
+                                        (cb (gethash b items)))
+                                    (cond ((= ca cb) (string< a b))
+                                          (desc (> ca cb))
+                                          (t (< ca cb))))))
                    (sort keys (if desc #'string> #'string<))))
          (sort-label (format "%s %s"
                              (if (eq sort-type 'alpha) "alphabetical" "by occurrence")
@@ -2932,7 +3184,7 @@ QUERY uses space for OR, `/' for AND, and a `!' prefix for NOT.
          (inhibit-read-only t))
     (erase-buffer)
     (insert (propertize (format "%d unique %s  [%s]  (RET:search  R:rename  o:sort occurrence  a:sort alpha  d:toggle direction  q:quit)\n\n"
-                                (length keys) type-label sort-label)
+                                (length sorted) type-label sort-label)
                         'face 'font-lock-comment-face
                         'tiles-header t))
     (dolist (item sorted)
@@ -2959,20 +3211,23 @@ QUERY uses space for OR, `/' for AND, and a `!' prefix for NOT.
   (when (get-text-property (point) 'tiles-header)
     (forward-line 1)))
 
+(defun tiles--list-current-item ()
+  "Return the tag or keyword on the current line, rejecting non-item rows."
+  (save-excursion
+    (beginning-of-line)
+    (unless (looking-at "\\[[0-9]+\\] \\(.+\\)$")
+      (user-error "No %s on this line" tiles--list-type))
+    (match-string-no-properties 1)))
+
 (defun tiles-list-select ()
   "Search the dashboard for the item on the current line."
   (interactive)
-  (let* ((raw (string-trim (buffer-substring-no-properties
-                            (line-beginning-position) (line-end-position))))
-         (item (if (string-match "^\\[[0-9]+\\] \\(.*\\)" raw)
-                   (match-string 1 raw)
-                 raw))
-         (type (buffer-local-value 'tiles--list-type (current-buffer))))
-    (when (and item (not (string-empty-p item)))
-      (quit-window)
-      (setq tiles--notes-page 0)
-      (setq tiles--notes-filter (cons type item))
-      (tiles-show-notes))))
+  (let ((item (tiles--list-current-item))
+        (filter (if (eq tiles--list-type 'tag) 'exact-tag 'exact-keyword)))
+    (quit-window)
+    (setq tiles--notes-page 0
+          tiles--notes-filter (cons filter item))
+    (tiles-show-notes)))
 
 (defun tiles-list-sort-occurrence ()
   "Sort the list by occurrence count (high to low by default)."
@@ -2994,45 +3249,194 @@ QUERY uses space for OR, `/' for AND, and a `!' prefix for NOT.
   (setq tiles--list-descending (not tiles--list-descending))
   (tiles--list-render))
 
-(defun tiles--rename-keyword-in-file (file old-keyword new-keyword)
-  "Replace bold OLD-KEYWORD with NEW-KEYWORD in FILE.
-Matching is done after normalizing hyphens to spaces, so `*Falcon-9*'
-matches the keyword \"Falcon 9\".  Returns non-nil if the file changed."
-  (with-temp-buffer
-    (insert-file-contents file)
-    (let ((modified nil))
-      (goto-char (point-min))
-      (while (re-search-forward "\\*\\([^*\n]+\\)\\*" nil t)
-        (when (string= (tiles--normalize-keyword (match-string 1))
-                       old-keyword)
-          (replace-match (format "*%s*" new-keyword) t t)
-          (setq modified t)))
-      (when modified
-        (write-region (point-min) (point-max) file nil 'silent)
-        t))))
+(defun tiles--rename-keyword (old new)
+  "Replace bold OLD with NEW in the current note, returning whether it changed."
+  (let (changed)
+    (goto-char (point-min))
+    (while (re-search-forward "\\*\\([^*\n]+\\)\\*" nil t)
+      (when (equal (tiles--normalize-keyword (match-string 1)) old)
+        (replace-match (format "*%s*" new) t t)
+        (setq changed t)))
+    changed))
 
-(defun tiles--rename-tag-in-file (file old-tag new-tag)
-  "Replace OLD-TAG with NEW-TAG on the tag line of FILE.
-The tag line is the last non-empty line of the file.  Returns non-nil
-if the file changed."
+(defun tiles--rename-tag (old new)
+  "Replace OLD with NEW in the last nonempty line of the current note."
+  (goto-char (point-max))
+  (skip-chars-backward " \t\r\n")
+  (let* ((tags (split-string (buffer-substring (line-beginning-position) (line-end-position))
+                             "/" t "[ \t]+"))
+         (renamed (mapcar (lambda (tag) (if (equal tag old) new tag)) tags)))
+    (unless (equal tags renamed)
+      (delete-region (line-beginning-position) (line-end-position))
+      (insert (string-join renamed "/"))
+      t)))
+
+(defun tiles--check-rename-target (file)
+  "Stop before changing FILE if it is unwritable, locked or edited."
+  (when-let* ((buf (find-buffer-visiting file)))
+    (when (buffer-modified-p buf)
+      (user-error "Save or discard unsaved changes in %s before renaming" (buffer-name buf))))
+  (when (stringp (file-locked-p file))
+    (user-error "Another Emacs is editing %s" file))
+  (unless (and (file-regular-p file) (file-writable-p file)
+               (file-in-directory-p file tiles-directory)
+               (file-writable-p (file-name-directory (file-truename file))))
+    (user-error "Cannot replace note %s" file)))
+
+(defun tiles--file-digest (file)
+  "Return the SHA-256 digest of the bytes of FILE."
   (with-temp-buffer
-    (insert-file-contents file)
-    (let* ((lines (split-string (buffer-string) "\n"))
-           (i (1- (length lines))))
-      (while (and (>= i 0) (string-empty-p (string-trim (nth i lines))))
-        (setq i (1- i)))
-      (when (>= i 0)
-        (let* ((tag-line (string-trim (nth i lines)))
-               (tags (split-string tag-line "/" t "[ \t]+"))
-               (renamed (mapcar (lambda (tag)
-                                  (if (string= tag old-tag) new-tag tag))
-                                tags)))
-          (when (not (equal tags renamed))
-            (setf (nth i lines) (mapconcat #'identity renamed "/"))
-            (erase-buffer)
-            (insert (mapconcat #'identity lines "\n"))
-            (write-region (point-min) (point-max) file nil 'silent)
-            t))))))
+    (set-buffer-multibyte nil)
+    (insert-file-contents-literally file)
+    (secure-hash 'sha256 (current-buffer))))
+
+(defun tiles--stage-rename (file prefix rename old new)
+  "Stage a change to FILE under PREFIX using RENAME on OLD and NEW.
+Return the journal entry, or nil if no change was needed."
+  (let ((before (concat prefix ".before"))
+        (after (concat prefix ".after")))
+    (copy-file file before nil t)
+    (with-temp-buffer
+      (insert-file-contents before)
+      (let ((coding-system-for-write last-coding-system-used))
+        (when (funcall rename old new)
+          (write-region nil nil after nil 'silent)
+          (set-file-modes after (file-modes file))
+          (list (file-relative-name file tiles-directory)
+                (tiles--file-digest before) (tiles--file-digest after)))))))
+
+(defun tiles--rename-directory ()
+  "Return the directory reserved for an unfinished bulk rename."
+  (expand-file-name ".tiles-rename" tiles-directory))
+
+(defun tiles--finish-rename (dir)
+  "Remove staging files from DIR once the rename or rollback is complete."
+  (dolist (file (directory-files dir t (rx string-start (+ digit)
+                                           (or ".before" ".after") string-end)))
+    (delete-file file))
+  (let ((marker (expand-file-name "staging" dir)))
+    (when (file-exists-p marker) (delete-file marker)))
+  (delete-directory dir))
+
+(defun tiles--restore-rename (dir)
+  "Restore an interrupted bulk rename in DIR without overwriting later edits.
+Keep the journal if a note cannot safely be restored.  Retrying is safe."
+  (let* ((journal (expand-file-name "pending" dir))
+         (entries (tiles--read-record journal))
+         (index 0)
+         failures)
+    (pcase-dolist (`(,relative ,before ,after) entries)
+      (let ((file (expand-file-name relative tiles-directory))
+            (backup (expand-file-name (format "%d.before" index) dir))
+            (staged (expand-file-name (format "%d.after" index) dir)))
+        ;; If the staged file still exists we never replaced the original.
+        (unless (file-exists-p staged)
+          (condition-case err
+              (progn
+                (unless (and (tiles--note-in-directory-p file)
+                             (file-in-directory-p file tiles-directory))
+                  (error "Invalid recovery path"))
+                (let ((current (tiles--file-digest file)))
+                  (unless (equal current before)
+                    (tiles--check-rename-target file)
+                    (unless (and (equal current after)
+                                 (not (file-symlink-p backup))
+                                 (equal before (tiles--file-digest backup)))
+                      (error "Note or backup changed since the rename"))
+                    (rename-file backup (file-truename file) t))))
+            (error (push (format "%s (%s)" file (error-message-string err)) failures))))
+        (cl-incf index)))
+    (setq tiles--index-complete nil)
+    (when failures
+      (user-error "Backups kept in %s. Resolve and retry tiles-recover-rename: %s"
+                  dir (string-join failures ", ")))
+    (rename-file journal (expand-file-name "staging" dir))
+    entries))
+
+(defun tiles--refresh-renamed-notes (entries)
+  "Reindex files in ENTRIES and reload clean buffers after a bulk rename."
+  (dolist (entry entries)
+    (let ((file (expand-file-name (car entry) tiles-directory)))
+      (tiles--refresh-note-line file)
+      (when-let* ((buf (find-buffer-visiting file)))
+        (with-current-buffer buf
+          (unless (buffer-modified-p)
+            (revert-buffer t t t)))))))
+
+;;;###autoload
+(defun tiles-recover-rename ()
+  "Undo a bulk tag or keyword rename interrupted by an Emacs shutdown.
+Never replace a note edited after the interruption."
+  (interactive)
+  (let ((dir (tiles--rename-directory)) entries)
+    (tiles--with-writer-lock
+     dir
+     (lambda ()
+       (unless (and (file-directory-p dir) (not (file-symlink-p dir)))
+         (user-error "No interrupted TILES rename"))
+       (cond
+        ((file-exists-p (expand-file-name "pending" dir))
+         (setq entries (tiles--restore-rename dir)))
+        ((and (not (file-exists-p (expand-file-name "staging" dir)))
+              (not (directory-empty-p dir)))
+         (user-error "No TILES rename journal found in %s" dir)))
+       ;; A crash during staging or after commit only leaves scratch files.
+       (tiles--finish-rename dir)))
+    (tiles--refresh-renamed-notes entries)
+    (message "TILES rename recovery complete")))
+
+(defun tiles--bulk-rename (files type old new)
+  "Change OLD to NEW in FILES for TYPE, recovering from errors and quits."
+  (let* ((dir (tiles--rename-directory))
+         (staging (expand-file-name "staging" dir))
+         (journal (expand-file-name "pending" dir))
+         (rename (if (eq type 'tag) #'tiles--rename-tag #'tiles--rename-keyword))
+         (index 0)
+         entries)
+    (tiles--with-writer-lock
+     dir
+     (lambda ()
+       (when (file-exists-p dir)
+         (user-error "Run M-x tiles-recover-rename before another rename"))
+       (mapc #'tiles--check-rename-target files)
+       (make-directory dir)
+       (unwind-protect
+           (progn
+             (set-file-modes dir #o700)
+             (write-region "" nil staging nil 'silent nil 'excl)
+             ;; Finish every potentially large write before replacing any note.
+             (dolist (file files)
+               (let ((prefix (expand-file-name (number-to-string index) dir)))
+                 (if-let* ((entry (tiles--stage-rename file prefix rename old new)))
+                     (progn (push entry entries) (cl-incf index))
+                   (delete-file (concat prefix ".before")))))
+             (setq entries (nreverse entries))
+             (tiles--write-record staging entries)
+             (rename-file staging journal)
+             (setq index 0)
+             (pcase-dolist (`(,relative ,before ,_) entries)
+               (let ((file (expand-file-name relative tiles-directory)))
+                 (tiles--check-rename-target file)
+                 (unless (equal before (tiles--file-digest file))
+                   (user-error "Note changed during rename: %s" file))
+                 (rename-file (expand-file-name (format "%d.after" index) dir)
+                              (file-truename file) t))
+               (cl-incf index))
+             ;; Once the pending marker is gone only cleanup remains.
+             (rename-file journal staging))
+         (let ((inhibit-quit t))
+           (when (file-exists-p journal)
+             (tiles--restore-rename dir))
+           (tiles--finish-rename dir)))))
+    ;; A quit or a failing revert hook after commit must not leave the
+    ;; in-memory index claiming that it reflects every changed file.
+    (let (refreshed)
+      (unwind-protect
+          (progn
+            (tiles--refresh-renamed-notes entries)
+            (setq refreshed t))
+        (unless refreshed (setq tiles--index-complete nil))))
+    (length entries)))
 
 (defun tiles-list-rename ()
   "Rename the tag or keyword on the current line across all note files.
@@ -3042,13 +3446,7 @@ Prompts for the new name and reports how many files were modified."
   (interactive)
   (let* ((type tiles--list-type)
          (label (if (eq type 'tag) "tag" "keyword"))
-         (raw (string-trim (buffer-substring-no-properties
-                            (line-beginning-position) (line-end-position))))
-         (item (if (string-match "^\\[[0-9]+\\] \\(.*\\)" raw)
-                   (match-string 1 raw)
-                 raw)))
-    (when (or (not item) (string-empty-p item))
-      (user-error "No %s on this line" label))
+         (item (tiles--list-current-item)))
     (when (and (eq type 'tag) (tiles--tags-inhibited-p))
       (user-error "Tag rename is disabled (tiles-tag-mode is inhibit)"))
     (let ((new-name (string-trim
@@ -3077,23 +3475,10 @@ Prompts for the new name and reports how many files were modified."
       (tiles--ensure-index)
       (let* ((index (if (eq type 'tag) tiles--tag-index tiles--keyword-index))
              (files (copy-sequence (gethash item index)))
-             (rename-fn (if (eq type 'tag)
-                            #'tiles--rename-tag-in-file
-                          #'tiles--rename-keyword-in-file))
-             (count 0))
-        (dolist (file files)
-          (when (funcall rename-fn file item new-name)
-            (remhash file tiles--cache)
-            (tiles--parse-note-file file)
-            (setq count (1+ count))))
+             (count (tiles--bulk-rename files type item new-name)))
         (message "Renamed %s \"%s\" to \"%s\" in %d file%s"
                  label item new-name count (if (= count 1) "" "s"))
-        (let ((data (tiles--list-collect-data)))
-          (setq-local tiles--list-items
-                      (if (eq type 'tag) (car data) (cdr data)))
-          (setq-local tiles--list-cross
-                      (if (eq type 'tag) (cdr data) (car data)))
-          (tiles--list-render))))))
+        (tiles--list-refresh)))))
 
 (defun tiles--list-collect-data ()
   "Collect tag and keyword counts from all notes.
@@ -3109,6 +3494,22 @@ Returns (tags-hash . keywords-hash) where values are counts."
              tiles--keyword-index)
     (cons all-tags all-keywords)))
 
+(defun tiles--list-refresh ()
+  "Refresh the current list without changing its sort order."
+  (pcase-let ((`(,tags . ,keywords) (tiles--list-collect-data)))
+    (setq tiles--list-items (if (eq tiles--list-type 'tag) tags keywords)
+          tiles--list-cross (if (eq tiles--list-type 'tag) keywords tags))
+    (tiles--list-render)))
+
+(defun tiles--show-list (type)
+  "Show a fresh tag or keyword list according to TYPE."
+  (let ((buf (get-buffer-create (if (eq type 'tag) "*Tiles Tags*" "*Tiles Keywords*"))))
+    (with-current-buffer buf
+      (tiles-list-mode)
+      (setq tiles--list-type type)
+      (tiles--list-refresh))
+    (switch-to-buffer buf)))
+
 ;;;###autoload
 (defun tiles-list-tags ()
   "Display all unique tags across all notes in a navigable buffer.
@@ -3117,17 +3518,7 @@ Press RET to filter the dashboard by the selected tag."
   (interactive)
   (when (tiles--tags-inhibited-p)
     (user-error "Tag listing is disabled (tiles-tag-mode is inhibit)"))
-  (let* ((data (tiles--list-collect-data))
-         (buf (get-buffer-create "*Tiles Tags*")))
-    (with-current-buffer buf
-      (tiles-list-mode)
-      (setq-local tiles--list-type 'tag)
-      (setq-local tiles--list-items (car data))
-      (setq-local tiles--list-cross (cdr data))
-      (setq-local tiles--list-sort 'alpha)
-      (setq-local tiles--list-descending nil)
-      (tiles--list-render))
-    (switch-to-buffer buf)))
+  (tiles--show-list 'tag))
 
 ;;;###autoload
 (defun tiles-list-keywords ()
@@ -3135,82 +3526,103 @@ Press RET to filter the dashboard by the selected tag."
 Keywords that also appear as tags are shown in bold.
 Press RET to filter the dashboard by the selected keyword."
   (interactive)
-  (let* ((data (tiles--list-collect-data))
-         (buf (get-buffer-create "*Tiles Keywords*")))
-    (with-current-buffer buf
-      (tiles-list-mode)
-      (setq-local tiles--list-type 'keyword)
-      (setq-local tiles--list-items (cdr data))
-      (setq-local tiles--list-cross (car data))
-      (setq-local tiles--list-sort 'alpha)
-      (setq-local tiles--list-descending nil)
-      (tiles--list-render))
-    (switch-to-buffer buf)))
+  (tiles--show-list 'keyword))
 
 ;;; Notes Viewer
 
+(defconst tiles--dashboard-commands
+  '(("n" tiles-notes-next "Next note")
+    ("p" tiles-notes-prev "Previous note")
+    ("<down>" tiles-notes-next "Next note")
+    ("<up>" tiles-notes-prev "Previous note")
+    ("RET" tiles-notes-open-read-only "Open read-only (e to edit)")
+    ("M-RET" tiles-notes-open "Edit note")
+    ("SPC" tiles-notes-preview "Preview below")
+    ("TAB" tiles-notes-toggle-expand "Toggle details")
+    ("l" tiles-new "New note or resume draft")
+    ("a" tiles-attach "Attach file")
+    ("w" tiles-notes-copy "Copy with markup")
+    ("W" tiles-notes-copy-stripped "Copy plain text")
+    ("d" tiles-notes-change-date "Change date")
+    ("u" tiles-notes-touch "Update timestamp")
+    ("D" tiles-notes-delete "Delete note")
+    ("t" tiles-notes-filter-tag "Filter by tag" tags)
+    ("k" tiles-notes-filter-keyword "Filter by keyword")
+    ("c" tiles-notes-clear-filter "Clear filter")
+    ("F" tiles-notes-exclude-tags "Exclude tags" tags)
+    ("C" tiles-notes-clear-exclude "Clear exclusions" tags)
+    ("T" tiles-list-tags "List tags" tags)
+    ("K" tiles-list-keywords "List keywords")
+    ("<M-up>" tiles-notes-move-up "Move up")
+    ("<M-down>" tiles-notes-move-down "Move down")
+    ("0" tiles-notes-stitch "Stitch displayed notes")
+    ("f" tiles-notes-toggle-raw "Toggle formatting")
+    ("+" tiles-notes-load-more "Load more notes")
+    ("g" tiles-show-notes "Refresh")
+    ("G" tiles-rescan "Rescan files")
+    ("?" tiles-notes-help "Show this help")
+    ("q" tiles-notes-quit "Quit"))
+  "Dashboard keys, commands and descriptions.  TAGS marks tag-only actions.")
+
 (defvar tiles-notes-view-mode-map
   (let ((map (make-sparse-keymap)))
-    (define-key map (kbd "n") #'tiles-notes-next)
-    (define-key map (kbd "p") #'tiles-notes-prev)
-    (define-key map (kbd "<down>") #'tiles-notes-next)
-    (define-key map (kbd "<up>") #'tiles-notes-prev)
-    (define-key map (kbd "RET") #'tiles-notes-open)
-    (define-key map (kbd "<M-return>") #'tiles-notes-open-read-only)
-    (define-key map (kbd "SPC") #'tiles-notes-preview)
-    (define-key map (kbd "t") #'tiles-notes-filter-tag)
-    (define-key map (kbd "k") #'tiles-notes-filter-keyword)
-    (define-key map (kbd "c") #'tiles-notes-clear-filter)
-    (define-key map (kbd "C") #'tiles-notes-clear-exclude)
-    (define-key map (kbd "d") #'tiles-notes-change-date)
-    (define-key map (kbd "D") #'tiles-notes-delete)
-    (define-key map (kbd "TAB") #'tiles-notes-toggle-expand)
-    (define-key map (kbd "<M-up>") #'tiles-notes-move-up)
-    (define-key map (kbd "<M-down>") #'tiles-notes-move-down)
-    (define-key map (kbd "f") #'tiles-notes-toggle-raw)
-    (define-key map (kbd "F") #'tiles-notes-exclude-tags)
-    (define-key map (kbd "T") #'tiles-list-tags)
-    (define-key map (kbd "K") #'tiles-list-keywords)
-    (define-key map (kbd "u") #'tiles-notes-touch)
-    (define-key map (kbd "w") #'tiles-notes-copy)
-    (define-key map (kbd "W") #'tiles-notes-copy-stripped)
-    (define-key map (kbd "a") #'tiles-attach)
-    (define-key map (kbd "+") #'tiles-notes-load-more)
-    (define-key map (kbd "0") #'tiles-notes-stitch)
-    (define-key map (kbd "l") #'tiles-new)
-    (define-key map (kbd "g") #'tiles-show-notes)
-    (define-key map (kbd "G") #'tiles-rescan)
-    (define-key map (kbd "q") #'tiles-notes-quit)
+    (dolist (entry tiles--dashboard-commands)
+      (define-key map (kbd (car entry)) (cadr entry)))
+    ;; Graphical Emacs can send a distinct event for Meta + Return.
+    (define-key map [M-return] #'tiles-notes-open)
     map)
   "Keymap for `tiles-notes-view-mode'.")
 
+(defun tiles-notes-help ()
+  "Show all available dashboard commands in the current window."
+  (interactive)
+  (let ((buf (get-buffer-create "*Tiles Keys*"))
+        (no-tags (tiles--tags-inhibited-p)))
+    (with-current-buffer buf
+      (let ((inhibit-read-only t))
+        (erase-buffer)
+        (insert (propertize "TILES dashboard" 'face 'bold) "   q to return\n\n")
+        (dolist (entry tiles--dashboard-commands)
+          (unless (and no-tags (nth 3 entry))
+            (insert (propertize (format "  %-12s" (car entry)) 'face 'help-key-binding)
+                    (nth 2 entry) "\n")))
+        (goto-char (point-min)))
+      (special-mode))
+    (pop-to-buffer-same-window buf)))
+
 (defface tiles-timestamp-today
-  '((t :foreground "#228b22"))
+  '((((background dark)) :foreground "#7EE49B")
+    (t :foreground "#146023"))
   "Face for today's note timestamps."
   :group 'tiles)
 
 (defface tiles-timestamp-recent
-  '((t :foreground "#3a5a2a"))
+  '((((background dark)) :foreground "#A6CB93")
+    (t :foreground "#3a5a2a"))
   "Face for note timestamps less than 2 weeks old."
   :group 'tiles)
 
 (defface tiles-timestamp-old
-  '((t :foreground "#999999"))
+  '((((background dark)) :foreground "#ADB3BC")
+    (t :foreground "#575757"))
   "Face for note timestamps older than 2 weeks."
   :group 'tiles)
 
 (defface tiles-tags
-  '((t :foreground "#a00000"))
+  '((((background dark)) :foreground "#FFAB9C")
+    (t :foreground "#a00000"))
   "Face for tags in the notes viewer."
   :group 'tiles)
 
 (defface tiles-notes-hl-line
-  '((t :background "#FFC700"))
+  '((((background dark)) :background "#544208")
+    (t :background "#FFC700"))
   "Face for the selected line in the notes viewer."
   :group 'tiles)
 
 (defface tiles-notes-expanded
-  '((t :background "#FFF8DC"))
+  '((((background dark)) :background "#2E3039")
+    (t :background "#FFF8DC"))
   "Face for expanded note lines in the notes viewer."
   :group 'tiles)
 
@@ -3227,89 +3639,91 @@ Press RET to filter the dashboard by the selected keyword."
   (setq-local cursor-type 'box)
   (setq truncate-lines t)
   (setq-local hl-line-range-function #'tiles--hl-line-range)
+  (add-hook 'window-size-change-functions #'tiles--resize-dashboard nil t)
   (face-remap-add-relative 'hl-line 'tiles-notes-hl-line)
-  (hl-line-mode 1)
-  (add-hook 'after-save-hook #'tiles--after-save-hook))
+  (hl-line-mode 1))
 
-(defun tiles--filename-to-timestamp (filename)
+(defun tiles--filename-to-timestamp (filename &optional seconds)
   "Extract a formatted timestamp from FILENAME.
-FILENAME should match TYYYYMMDDHHMMSS.org."
+FILENAME should match TYYYYMMDDHHMMSS.org.  Include seconds when
+SECONDS is non-nil."
   (when (string-match "T\\([0-9]\\{4\\}\\)\\([0-9]\\{2\\}\\)\\([0-9]\\{2\\}\\)\\([0-9]\\{2\\}\\)\\([0-9]\\{2\\}\\)\\([0-9]\\{2\\}\\)" filename)
-    (format "%s-%s-%s %s:%s"
+    (format "%s-%s-%s %s:%s%s"
             (match-string 1 filename)
             (match-string 2 filename)
             (match-string 3 filename)
             (match-string 4 filename)
-            (match-string 5 filename))))
+            (match-string 5 filename)
+            (if seconds (concat ":" (match-string 6 filename)) ""))))
 
 (defface tiles-keywords
-  '((t :foreground "#006600"))
+  '((((background dark)) :foreground "#97D5AD")
+    (t :foreground "#006600"))
   "Face for keywords (bold words) in the notes viewer."
   :group 'tiles)
 
+(defun tiles--render-inline (text formatted)
+  "Render inline Org markup in TEXT, applying faces when FORMATTED.
+Use Org's object boundaries so punctuation in dates, equations and
+URLs stays intact.  Keep unrecognized objects and spacing verbatim."
+  (cl-labels
+      ((render (obj)
+         (if (stringp obj)
+             (substring-no-properties obj)
+           (let* ((type (org-element-type obj))
+                  (end (1- (org-element-property :end obj)))
+                  (stop (- end (org-element-property :post-blank obj)))
+                  (face (and formatted
+                             (pcase type
+                               ('bold 'bold) ('italic 'italic)
+                               ('underline 'underline) ('strike-through '(:strike-through t))
+                               ('code 'org-code) ('verbatim 'org-verbatim))))
+                  (value
+                   (cond
+                    ((eq type 'footnote-reference) "")
+                    ((memq type '(code verbatim)) (org-element-property :value obj))
+                    ((or (memq type '(bold italic underline strike-through))
+                         (and (eq type 'link) (eq (org-element-property :format obj) 'bracket)))
+                     (mapconcat #'render (org-element-contents obj) ""))
+                    (t (substring text (1- (org-element-property :begin obj)) stop)))))
+             (concat (if face (propertize value 'face face) value)
+                     (substring text stop end))))))
+    ;; Org copies buffer-local state for each parse.  Plain prose cannot
+    ;; contain any of the objects we render without an opening marker.
+    (if (string-match-p (rx (any "*/_+~=[")) text)
+        ;; Org replaces the scratch buffer's contents on every call.
+        ;; Caching these edits can queue a separate idle timer per note.
+        (let ((org-element-use-cache nil))
+          (mapconcat #'render
+                     (org-element-parse-secondary-string
+                      text '(bold italic underline strike-through code verbatim
+                                  link footnote-reference))
+                     ""))
+      (substring-no-properties text))))
+
 (defun tiles--strip-org-markup (text)
-  "Strip all `org-mode' markup from TEXT, returning plain text.
-Handles inline footnotes, links (with or without description), and the
-emphasis markups: bold (*x*), italic (/x/), underline (_x_),
-strikethrough (+x+), code (~x~), and verbatim (=x=)."
-  (let ((result text))
-    (setq result (replace-regexp-in-string "\\[fn:[^]]*\\]" "" result))
-    (setq result (replace-regexp-in-string "\\[\\[\\(?:[^][]+\\)\\]\\[\\([^][]+\\)\\]\\]" "\\1" result))
-    (setq result (replace-regexp-in-string "\\[\\[[^][]+\\]\\]" "" result))
-    (setq result (replace-regexp-in-string "\\*\\([^*\n]+\\)\\*" "\\1" result))
-    (setq result (replace-regexp-in-string "/\\([^/\n]+\\)/" "\\1" result))
-    (setq result (replace-regexp-in-string "_\\([^_\n]+\\)_" "\\1" result))
-    (setq result (replace-regexp-in-string "\\+\\([^+\n]+\\)\\+" "\\1" result))
-    (setq result (replace-regexp-in-string "~\\([^~\n]+\\)~" "\\1" result))
-    (setq result (replace-regexp-in-string "=\\([^=\n]+\\)=" "\\1" result))
-    result))
+  "Return TEXT without Org emphasis, footnotes or link targets."
+  (tiles--render-inline text nil))
 
 (defun tiles--render-org-preview (text)
-  "Render TEXT for dashboard preview.
-When `tiles-preview-raw' is non-nil, strips all org markup to plain text.
-Otherwise renders with bold/italic faces, stripping footnotes and links."
-  (if tiles-preview-raw
-      (tiles--strip-org-markup text)
-    ;; Strip inline footnotes [fn:...]
-    (let ((result text))
-      (setq result (replace-regexp-in-string "\\[fn:[^]]*\\]" "" result))
-      ;; Replace org links [[url][desc]] with just desc, and [[url]] with empty
-      (setq result (replace-regexp-in-string "\\[\\[\\(?:[^][]+\\)\\]\\[\\([^][]+\\)\\]\\]" "\\1" result))
-      (setq result (replace-regexp-in-string "\\[\\[[^][]+\\]\\]" "" result))
-      ;; Apply bold
-      (let ((pos 0)
-            (out ""))
-        (while (string-match "\\*\\([^*\n]+\\)\\*" result pos)
-          (setq out (concat out (substring result pos (match-beginning 0))
-                            (propertize (match-string 1 result) 'face 'bold)))
-          (setq pos (match-end 0)))
-        (setq result (concat out (substring result pos))))
-      ;; Apply italic
-      (let ((pos 0)
-            (out ""))
-        (while (string-match "/\\([^/\n]+\\)/" result pos)
-          (setq out (concat out (substring result pos (match-beginning 0))
-                            (propertize (match-string 1 result) 'face 'italic)))
-          (setq pos (match-end 0)))
-        (setq result (concat out (substring result pos))))
-      result)))
+  "Render TEXT with Org emphasis faces unless `tiles-preview-raw' is set."
+  (tiles--render-inline text (not tiles-preview-raw)))
 
 (defun tiles--note-oneline-preview (note-data)
-  "Return a propertized single-line preview of NOTE-DATA's content, max 80 chars."
-  (let* ((content (tiles--strip-private-paragraphs
-                   (or (plist-get note-data :content) "")))
-         (line (string-trim (or (car (split-string content "\n" t)) "")))
-         (rendered (tiles--render-org-preview line)))
-    ;; By width on screen: CJK characters, for one, take two columns.
-    (if (> (string-width rendered) tiles-preview-length)
-        (truncate-string-to-width rendered tiles-preview-length nil nil "…")
-      rendered)))
+  "Return a single-line preview of NOTE-DATA that fits the preview column."
+  (let ((cached (gethash note-data tiles--preview-cache)))
+    (unless (and cached (eq (car cached) tiles-preview-raw))
+      (let* ((content (tiles--strip-private-paragraphs
+                       (or (plist-get note-data :content) "")))
+             (line (string-trim (or (car (split-string content "\n" t)) "")))
+             (rendered (tiles--render-org-preview (subst-char-in-string ?\t ?\s line))))
+        (setq cached (cons tiles-preview-raw rendered))
+        (puthash note-data cached tiles--preview-cache)))
+    (tiles--fit-line (cdr cached) (or tiles--preview-width tiles-preview-length))))
 
-(defun tiles--align-to (column &optional file)
-  "Return a space that stretches to COLUMN of the window when displayed.
-It lines things up exactly, whatever the width of the characters before
-it.  FILE, if non-nil, is its `tiles-filepath' property."
-  (propertize " " 'display `(space :align-to ,column) 'tiles-filepath file))
+(defun tiles--align-to (column)
+  "Return a space that stretches to COLUMN of the window when displayed."
+  (propertize " " 'display `(space :align-to ,column)))
 
 (defun tiles--timestamp-face (filename)
   "Return the appropriate face for FILENAME based on its age."
@@ -3396,13 +3810,8 @@ QUERY is a space-separated list of tags to exclude."
     (let* ((old-name (file-name-nondirectory filepath))
            (new-filepath (tiles--touch-rename filepath)))
       (when new-filepath
-        ;; Close preview if it was showing the renamed file
-        (when (equal tiles--preview-file filepath)
-          (let* ((buf (get-file-buffer filepath))
-                 (win (when buf (get-buffer-window buf))))
-            (when win (delete-window win))
-            (when buf (kill-buffer buf))
-            (setq tiles--preview-file nil)))
+        (when (equal tiles--preview-file new-filepath)
+          (tiles--close-preview))
         (tiles-show-notes)
         (message "Renamed %s -> %s"
                  old-name (file-name-nondirectory new-filepath))))))
@@ -3477,7 +3886,6 @@ verbatim with markup preserved."
 Uses `tiles--notes-exclude' and the reverse index."
   (if (not tiles--notes-exclude)
       files
-    (tiles--ensure-index)
     (let ((excluded (make-hash-table :test 'equal)))
       (dolist (etag tiles--notes-exclude)
         (dolist (f (gethash etag tiles--tag-index))
@@ -3486,147 +3894,171 @@ Uses `tiles--notes-exclude' and the reverse index."
 
 (defun tiles--apply-filter (files)
   "Filter FILES according to `tiles--notes-filter' and `tiles--notes-exclude'."
-  (let ((result (tiles--apply-exclude files)))
-    (if (not tiles--notes-filter)
-        result
-      (let* ((type (car tiles--notes-filter))
-             (query (cdr tiles--notes-filter))
-             (matching (if (eq type 'tag)
-                           (tiles--files-matching-tag-query
-                            (tiles--parse-tag-query query))
-                         (tiles--files-matching-keyword-query
-                          (tiles--parse-keyword-query query))))
-             (match-set (make-hash-table :test 'equal)))
-        (dolist (f matching) (puthash f t match-set))
-        (seq-filter (lambda (f) (gethash f match-set)) result)))))
+  (if (not tiles--notes-filter)
+      (progn
+        (when tiles--notes-exclude (tiles--ensure-index files))
+        (tiles--apply-exclude files))
+    (let ((matching (tiles--matching-files (car tiles--notes-filter)
+                                           (cdr tiles--notes-filter) files))
+          (match-set (make-hash-table :test 'equal)))
+      (dolist (f matching) (puthash f t match-set))
+      (tiles--apply-exclude (seq-filter (lambda (f) (gethash f match-set)) files)))))
+
+(defun tiles--fit-line (text width &optional tooltip)
+  "Fit TEXT to WIDTH columns.  With TOOLTIP, show clipped text on hover."
+  (if (<= (string-width text) width) text
+    (let ((short (truncate-string-to-width text (max 1 width) nil nil "…")))
+      (if tooltip (propertize short 'help-echo text) short))))
+
+(defun tiles--dashboard-indent ()
+  "Return the preview column, shortening the timestamp on narrow windows."
+  (cond ((>= tiles--line-target-width 60) 20)
+        ((>= tiles--line-target-width 38) 14)
+        (t 2)))
+
+(defun tiles--dashboard-header (shown total filtered elapsed)
+  "Build the header for SHOWN notes, TOTAL, FILTERED count and ELAPSED time."
+  (let* ((width (if tiles--dashboard-width
+                    (max 1 (1- tiles--dashboard-width))
+                  tiles--line-target-width))
+         (title (format "  *T*agged *I*nstant *L*ightweight *E*macs *S*nippets (TILES), v%s | %d notes | loaded in %.3fs"
+                        tiles-version total elapsed))
+         (keys "  [SPC] view, [RET] open, [M-RET] edit note, [TAB] expand, [f] format, [d] chng date, [u] touch, [w] copy, [0] stitch, [D] delete, [g] refresh")
+         (actions (if (tiles--tags-inhibited-p)
+                      "  [k] filter keyword, [K] list keywords, [c] clr search, [l] new tile, [q] quit"
+                    "  [t] filter tag, [k] filter keyword, [F] exclude tags, [T] list tags, [K] list keywords, [c] clr search, [C] clr excl, [l] new tile, [q] quit"))
+         (filter (when tiles--notes-filter
+                   (format "filter %s: %s (%d/%d)"
+                           (pcase (car tiles--notes-filter)
+                             ('exact-tag "exact tag") ('exact-keyword "exact keyword")
+                             (type type))
+                           (cdr tiles--notes-filter) filtered total)))
+         (exclude (when tiles--notes-exclude
+                    (concat "excluding: " (string-join tiles--notes-exclude " "))))
+         (page (when tiles-dashboard-limit (format "showing %d/%d" shown filtered)))
+         (moon (ignore-errors (tiles--next-lunar-event)))
+         (status (string-join (delq nil (list moon filter exclude page)) " > "))
+         (rule (max 0 (- tiles--line-target-width 2))))
+    (propertize
+     (concat (tiles--fit-line title width t) "\n"
+             (propertize
+              (concat "  " (make-string rule (if tiles-fancy-separators ?═ ?=)) "\n"
+                      (tiles--fit-line keys width t) "\n"
+                      (tiles--fit-line actions width t) "\n"
+                      (tiles--fit-line (concat "  " status) width t)
+                      "\n  " (make-string rule (if tiles-fancy-separators ?─ ?-)) "\n\n")
+              'face 'font-lock-comment-face))
+     'tiles-header t)))
+
+(defun tiles--render-dashboard (files width &optional expanded)
+  "Render FILES in order at window WIDTH, retaining EXPANDED details."
+  (let* ((inhibit-read-only t)
+         (selected (tiles--notes-current-file))
+         (start (float-time))
+         (total (car tiles--dashboard-counts))
+         (filtered (cdr tiles--dashboard-counts))
+         (max-tags 0))
+    (unless (tiles--tags-inhibited-p)
+      (dolist (file files)
+        (let ((tags (plist-get (tiles--parse-note-file file) :tags)))
+          (when tags (setq max-tags (max max-tags (+ 2 (string-width (string-join tags "/")))))))))
+    (setq tiles--dashboard-width width
+          tiles--line-target-width
+          (max 4 (min (1- width) (+ tiles-preview-length (max 22 tiles-line-padding) max-tags))))
+    (let ((space (- tiles--line-target-width (tiles--dashboard-indent) 2)))
+      (setq tiles--preview-width
+            (max 1 (min tiles-preview-length (- space (min max-tags (/ space 3)))))))
+    (erase-buffer)
+    (dolist (file files)
+      (insert (tiles--render-note-line file) "\n")
+      (when (member file expanded)
+        (insert (tiles--note-expanded-extra (tiles--parse-note-file file) file))))
+    (when (> filtered (length files))
+      (insert (propertize (tiles--fit-line (format "  [+] load more (%d remaining)"
+                                                   (- filtered (length files)))
+                                          tiles--line-target-width t)
+                          'face 'font-lock-comment-face 'tiles-header t) "\n"))
+    (goto-char (point-min))
+    (insert (tiles--dashboard-header (length files) total filtered (- (float-time) start)))
+    (let ((first (point)))
+      (when (and selected (text-property-search-forward 'tiles-filepath selected #'equal))
+        (setq first (line-beginning-position)))
+      (goto-char first))
+    (set-buffer-modified-p nil)))
+
+(defun tiles--resize-dashboard (window)
+  "Refit the visible rows to WINDOW without changing their order."
+  (let ((width (window-body-width window)))
+    (when (and tiles--dashboard-counts (not (equal width tiles--dashboard-width)))
+      (let (expanded)
+        (save-excursion
+          (goto-char (point-min))
+          (while (text-property-search-forward 'tiles-expanded)
+            (cl-pushnew (tiles--notes-current-file) expanded :test #'equal)))
+        (tiles--render-dashboard (tiles--notes-displayed-files) width expanded)))))
+
+(defun tiles--refresh-open-dashboard ()
+  "Refresh a visible dashboard without taking over the user's window."
+  (when-let* ((win (get-buffer-window tiles--notes-buffer-name)))
+    (with-selected-window win (tiles-show-notes))))
 
 ;;;###autoload
 (defun tiles-show-notes ()
-  "Display all notes chronologically, newest first.
-Shows a dashboard with statistics and note listing."
+  "Display all notes chronologically, newest first, in the selected window."
   (interactive)
   (when tiles-debug
-    (setq tiles--debug-cache-hits 0
-          tiles--debug-cache-misses 0))
-  (let* ((tiles--debug-t0 (when tiles-debug (float-time)))
-         ;; Remember which note is selected when refreshing in place,
-         ;; so we can restore the cursor on that line after re-render.
-         (prev-selection (when (string= (buffer-name) tiles--notes-buffer-name)
-                           (get-text-property (line-beginning-position)
-                                              'tiles-filepath)))
-         (all-files (tiles--get-all-tile-files))
-         (tiles--debug-t1 (when tiles-debug (float-time)))
-         (filtered (tiles--apply-filter all-files))
-         (tiles--debug-t2 (when tiles-debug (float-time))))
-    (if (and (not all-files)
-             (not (string= (buffer-name) tiles--notes-buffer-name)))
+    (setq tiles--debug-cache-hits 0 tiles--debug-cache-misses 0))
+  (let* ((start (float-time))
+         (all (tiles--get-all-tile-files))
+         (scanned (float-time))
+         (filtered (tiles--apply-filter all))
+         (matched (float-time))
+         (files (if tiles-dashboard-limit
+                    (seq-take filtered (* (1+ tiles--notes-page) tiles-dashboard-limit))
+                  filtered))
+         (buf (get-buffer tiles--notes-buffer-name)))
+    (if (not (or all buf))
         (message "No tiles notes found in %s" tiles-directory)
-      (let* ((buf (get-buffer-create tiles--notes-buffer-name))
-             (start-time (float-time))
-             (num-all (length all-files))
-             (num-filtered (length filtered))
-             (page-end (if tiles-dashboard-limit
-                           (* (1+ tiles--notes-page) tiles-dashboard-limit)
-                         (length filtered)))
-             (files (seq-take filtered page-end))
-             (has-more (and tiles-dashboard-limit (> num-filtered page-end)))
-             (max-tag-len 0))
-        ;; Compute longest tag string length
-        (dolist (file files)
-          (let* ((note-data (tiles--parse-note-file file))
-                 (tags (when note-data (plist-get note-data :tags)))
-                 (tag-str (if tags (concat "  " (mapconcat #'identity tags "/")) "")))
-            (setq max-tag-len (max max-tag-len (string-width tag-str)))))
-        (delete-other-windows)
-        (switch-to-buffer buf)
-        (setq tiles--line-target-width (+ tiles-preview-length tiles-line-padding max-tag-len))
-        (let ((inhibit-read-only t))
-          (erase-buffer)
-          (dolist (file files)
-            (insert (tiles--render-note-line file) "\n"))
-          (when has-more
-            (insert (propertize (format "  ... %d more notes (+:load more)\n"
-                                        (- num-filtered page-end))
-                                'face 'font-lock-comment-face
-                                'tiles-header t)))
-          (let* ((load-time (- (float-time) start-time))
-                 (title (format "  *T*agged *I*nstant *L*ightweight *E*macs *S*nippets (TILES), v%s | %d notes | loaded in %.3fs\n"
-                                tiles-version num-all load-time))
-                 (keys (concat "  [SPC] view, [RET] open, [M-RET] read-only, [TAB] expand, [f] format, [d] chg date, [u] touch, [w] copy, [0] stitch, [D] delete, [g] refresh\n"
-                               (if (tiles--tags-inhibited-p)
-                                   "  [k] filter keyword, [K] list keywords, [c] clr search, [l] new tile, [q] quit\n"
-                                 "  [t] filter tag, [k] filter keyword, [F] exclude tags, [T] list tags, [K] list keywords, [c] clr search, [C] clr excl, [l] new tile, [q] quit\n")))
-                 (lunar-str (or (condition-case nil
-                                    (tiles--next-lunar-event)
-                                  (error nil))
-                                ""))
-                 (filter-info (if tiles--notes-filter
-                                  (format "filter %s: %s (%d/%d)"
-                                          (car tiles--notes-filter)
-                                          (cdr tiles--notes-filter)
-                                          num-filtered num-all)
-                                ""))
-                 (exclude-info (if tiles--notes-exclude
-                                   (format "excluding: %s"
-                                           (mapconcat #'identity tiles--notes-exclude " "))
-                                 ""))
-                 (page-info (if tiles-dashboard-limit
-                                (format "showing %d/%d" (length files) num-filtered)
-                              ""))
-                 (status-parts (seq-filter (lambda (s) (not (string-empty-p s)))
-                                           (list lunar-str filter-info exclude-info page-info)))
-                 (status-line (format "  %s\n" (mapconcat #'identity status-parts " > ")))
-                 (eq-char (if tiles-fancy-separators ?═ ?=))
-                 (dash-char (if tiles-fancy-separators ?─ ?-))
-                 (eq-line (concat "  " (make-string (- tiles--line-target-width 2) eq-char) "\n"))
-                 (dash-line (concat "  " (make-string (- tiles--line-target-width 2) dash-char) "\n\n")))
-            (goto-char (point-min))
-            (insert (propertize title 'tiles-header t)
-                    (propertize eq-line 'face 'font-lock-comment-face 'tiles-header t)
-                    (propertize keys 'face 'font-lock-comment-face 'tiles-header t)
-                    (propertize status-line 'face 'font-lock-comment-face 'tiles-header t)
-                    (propertize dash-line 'face 'font-lock-comment-face 'tiles-header t))
-            (when tiles-debug
-              (message "[TILES debug] %d files total, %d displayed | scan %.1fms | filter %.1fms | render %.1fms | total %.1fms | cache: %d hits, %d misses"
-                       num-all (length files)
-                       (* 1000.0 (- tiles--debug-t1 tiles--debug-t0))
-                       (* 1000.0 (- tiles--debug-t2 tiles--debug-t1))
-                       (* 1000.0 load-time)
-                       (* 1000.0 (- (float-time) tiles--debug-t0))
-                       tiles--debug-cache-hits
-                       tiles--debug-cache-misses))))
-        (tiles-notes-view-mode)
-        ;; Restore cursor to the previously selected note if it is still
-        ;; displayed; otherwise jump to the first note line.
-        (goto-char (point-min))
-        (unless (and prev-selection
-                     (let (found)
-                       (while (and (not found) (not (eobp)))
-                         (if (and (equal (get-text-property (point) 'tiles-filepath)
-                                         prev-selection)
-                                  (not (get-text-property (point) 'tiles-header)))
-                             (setq found t)
-                           (forward-line 1)))
-                       found))
-          (goto-char (point-min))
-          (text-property-search-forward 'tiles-filepath))))))
+      (let ((layout (current-window-configuration)))
+        (switch-to-buffer (or buf (get-buffer-create tiles--notes-buffer-name)))
+        (unless (derived-mode-p 'tiles-notes-view-mode)
+          (tiles-notes-view-mode)
+          (setq tiles--return-layout layout)))
+      (setq tiles--dashboard-counts (cons (length all) (length filtered)))
+      (tiles--render-dashboard files (window-body-width))
+      (tiles--notes-update-preview-if-open)
+      (when tiles-debug
+        (message "[TILES debug] %d files total, %d displayed | scan %.1fms | filter %.1fms | render %.1fms | total %.1fms | cache: %d hits, %d misses"
+                 (length all) (length files)
+                 (* 1000 (- scanned start)) (* 1000 (- matched scanned))
+                 (* 1000 (- (float-time) matched)) (* 1000 (- (float-time) start))
+                 tiles--debug-cache-hits tiles--debug-cache-misses)))))
 
 (defun tiles--notes-on-note-line-p ()
   "Return t if point is on a note line (not an expanded detail line)."
   (and (get-text-property (line-beginning-position) 'tiles-filepath)
        (not (get-text-property (line-beginning-position) 'tiles-expanded))))
 
+(defun tiles--live-preview ()
+  "Return the dashboard's split only while it still shows its preview."
+  (and (window-live-p tiles--preview-window)
+       (eq (window-frame tiles--preview-window) (selected-frame))
+       tiles--preview-file
+       (equal (buffer-file-name (window-buffer tiles--preview-window)) tiles--preview-file)
+       tiles--preview-window))
+
+(defun tiles--close-preview ()
+  "Close just the dashboard preview split, leaving visited buffers alive."
+  (when-let* ((win (tiles--live-preview)))
+    (when (window-deletable-p win) (delete-window win)))
+  (setq tiles--preview-window nil tiles--preview-file nil))
+
 (defun tiles--notes-update-preview-if-open ()
   "Update the preview split if it is currently showing a note."
-  (when tiles--preview-file
-    (let ((filepath (tiles--notes-current-file)))
-      (when (and filepath (not (equal filepath tiles--preview-file)))
-        (let* ((old-buf (get-file-buffer tiles--preview-file))
-               (existing-win (when old-buf (get-buffer-window old-buf))))
-          (when existing-win
-            (with-selected-window existing-win
-              (find-file filepath))
-            (setq tiles--preview-file filepath)))))))
+  (when (tiles--live-preview)
+    (let ((file (tiles--notes-current-file)))
+      (cond ((not file) (tiles--close-preview))
+            ((not (equal file tiles--preview-file)) (tiles-notes-preview))))))
 
 (defun tiles--notes-has-expansion-p ()
   "Return t if any note is currently expanded."
@@ -3664,112 +4096,93 @@ Shows a dashboard with statistics and note listing."
   "Get filepath of note on current line."
   (get-text-property (line-beginning-position) 'tiles-filepath))
 
+(defvar-local tiles--reader-previous nil
+  "State of a buffer reused for reading, `editable' or `read-only'.
+Nil means the reader opened a new buffer.")
+
+(defun tiles-readonly-edit ()
+  "Edit the current read-only TILES note in place, keeping point and focus."
+  (interactive nil tiles-readonly-mode)
+  (when (bound-and-true-p tiles-readonly-mode)
+    (tiles--similar-clear)
+    (read-only-mode -1)
+    (tiles-readonly-mode -1)))
+
+(defun tiles--visit-note (filepath &optional read-only)
+  "Open FILEPATH at the start of the note, optionally READ-ONLY."
+  (if read-only
+      ;; Use the TILES reader keys even when Emacs normally uses View mode.
+      (let* ((view-read-only nil)
+             (existing (get-file-buffer filepath))
+             (previous (when existing
+                         (if (buffer-local-value 'buffer-read-only existing)
+                             'read-only 'editable))))
+        (find-file-read-only filepath)
+        (unless (bound-and-true-p tiles-readonly-mode)
+          (setq tiles--reader-previous previous)
+          (tiles-readonly-mode 1)))
+    (find-file filepath)
+    ;; Emacs may have reused a buffer opened by the reader.
+    (tiles-readonly-edit))
+  (goto-char (point-min))
+  (tiles--enable-tag-line-fontification)
+  (when (and tiles-focus-default (not tiles-focus-mode))
+    (tiles-focus-mode 1)))
+
 (defun tiles-notes-open ()
-  "Open the note on the current line."
+  "Open the note on the current line for editing."
   (interactive)
-  (let ((filepath (tiles--notes-current-file)))
-    (when filepath
-      (find-file filepath)
-      (goto-char (point-min))
-      (tiles--enable-tag-line-fontification)
-      (when tiles-focus-default
-        (tiles-focus-mode 1)))))
+  (when-let* ((filepath (tiles--notes-current-file)))
+    (tiles--visit-note filepath)))
 
 (defun tiles-notes-open-read-only ()
-  "Open the note on the current line in a read-only buffer.
-Activates `tiles-readonly-mode' so `m' shows similar notes."
+  "Open the note on the current line for reading.  Press e to edit it."
   (interactive)
-  (let ((filepath (tiles--notes-current-file)))
-    (when filepath
-      (find-file-read-only filepath)
-      (goto-char (point-min))
-      (tiles--enable-tag-line-fontification)
-      (tiles-readonly-mode 1)
-      (when tiles-focus-default
-        (tiles-focus-mode 1)))))
+  (when-let* ((filepath (tiles--notes-current-file)))
+    (tiles--visit-note filepath t)))
 
 (defun tiles-notes-preview ()
   "Open the note on the current line in a split below for editing."
   (interactive)
-  (let ((filepath (tiles--notes-current-file)))
-    (when filepath
-      (let ((existing-win (when tiles--preview-file
-                            (let ((buf (get-file-buffer tiles--preview-file)))
-                              (when buf (get-buffer-window buf))))))
-        (if existing-win
-            ;; Reuse the existing preview window
-            (progn
-              (with-selected-window existing-win
-                (find-file filepath))
-              (setq tiles--preview-file filepath))
-          ;; Open a new split
-          (split-window-below)
-          (other-window 1)
-          (find-file filepath)
-          (setq tiles--preview-file filepath)
-          (other-window 1))))))
+  (when-let* ((file (tiles--notes-current-file))
+              (buf (find-file-noselect file)))
+    (with-current-buffer buf (tiles-readonly-edit))
+    (setq tiles--preview-window (or (tiles--live-preview) (split-window-below))
+          tiles--preview-file file)
+    (set-window-buffer tiles--preview-window buf)))
 
 (defun tiles--note-expanded-extra (note-data file)
-  "Return up to three extra lines for NOTE-DATA.
-The lines are: private (`&&') paragraphs when present, keywords, and stats
-\(char/word counts and on-disk size).  FILE is the path to the note file,
-used to compute filesize."
+  "Format the private paragraphs, keywords and stats of NOTE-DATA for FILE."
   (let* ((content (or (plist-get note-data :content) ""))
-         (filepath (plist-get note-data :filepath))
-         (indent (make-string 20 ?\s))
+         (private (tiles--extract-private-paragraphs content))
          (keywords (plist-get note-data :keywords))
-         (char-count (length content))
-         (word-count (length (split-string content "[ \t\n]+" t)))
-         (filesize (if (and filepath (file-exists-p filepath))
-                       (let* ((size (file-attribute-size (file-attributes filepath)))
-                              (human (file-size-human-readable size)))
-                         (if (string-match-p "[A-Za-z]" human)
-                             human
-                           (concat human "B")))
-                     "?"))
-         (result ""))
-    ;; Private paragraphs (&&) line
-    (let ((private (tiles--extract-private-paragraphs content)))
-      (when private
-        (let* ((priv-str (mapconcat #'identity private " | "))
-               (max-priv-len (- tiles--line-target-width 20))
-               (priv-str (truncate-string-to-width priv-str max-priv-len nil nil "…"))
-               (padded-priv (concat indent priv-str
-                                    (tiles--align-to tiles--line-target-width))))
-          (setq result (concat result
-                               (propertize padded-priv
-                                           'face (list 'font-lock-doc-face 'tiles-notes-expanded)
-                                           'tiles-filepath file
-                                           'tiles-expanded t)
-                               "\n")))))
-    ;; Keywords line (truncated to align with preview above)
-    (let* ((kw-str (if keywords
-                       (concat "[" (mapconcat #'identity keywords ", ") "]")
-                     "[no keywords]"))
-           (max-kw-len (- tiles--line-target-width 20))
-           (kw-str (truncate-string-to-width kw-str max-kw-len nil nil "…"))
-           (padded-kw (concat indent kw-str (tiles--align-to tiles--line-target-width))))
-      (setq result (concat result
-                           (propertize padded-kw
-                                       'face (list 'tiles-tags 'tiles-notes-expanded)
-                                       'tiles-filepath file
-                                       'tiles-expanded t)
-                           "\n")))
-    ;; Stats line, with the number of attached files, if any
-    (let* ((attached (length (and filepath (tiles--note-attachments filepath))))
-           (stats (concat (format "%d chars, %d words, %s" char-count word-count filesize)
-                          (pcase attached
-                            (0 "")
-                            (1 ", 1 attached file")
-                            (n (format ", %d attached files" n)))))
-           (padded-stats (concat indent stats (tiles--align-to tiles--line-target-width))))
-      (setq result (concat result
-                           (propertize padded-stats
-                                       'face (list 'font-lock-comment-face 'tiles-notes-expanded)
-                                       'tiles-filepath file
-                                       'tiles-expanded t)
-                           "\n")))
-    result))
+         (indent (make-string (tiles--dashboard-indent) ?\s))
+         (space (max 1 (- tiles--line-target-width (length indent) 1)))
+         (size (file-attribute-size (file-attributes file)))
+         (human (when size (file-size-human-readable size))))
+    (cl-labels ((line (text face)
+                  (concat
+                   (propertize (concat indent (tiles--fit-line text space)
+                                       (tiles--align-to tiles--line-target-width))
+                               'face (list face 'tiles-notes-expanded)
+                               'tiles-filepath file 'tiles-expanded t)
+                   "\n")))
+      (concat
+       (when private
+         (line (replace-regexp-in-string "[\t\n]+" " " (string-join private " | "))
+               'font-lock-doc-face))
+       (line (if keywords (concat "[" (string-join keywords ", ") "]") "[no keywords]")
+             'tiles-keywords)
+       (line (format "%d chars, %d words, %s%s"
+                     (length content) (length (split-string content "[ \t\n]+" t))
+                     (cond ((null human) "?")
+                           ((string-match-p "[A-Za-z]" human) human)
+                           (t (concat human "B")))
+                     (pcase (length (tiles--note-attachments file))
+                       (0 "")
+                       (1 ", 1 attached file")
+                       (n (format ", %d attached files" n))))
+             'font-lock-comment-face)))))
 
 (defun tiles-notes-toggle-expand ()
   "Toggle expanded view for the note on the current line."
@@ -3777,6 +4190,9 @@ used to compute filesize."
   (let ((filepath (tiles--notes-current-file)))
     (unless filepath
       (user-error "No note on this line"))
+    ;; TAB on any detail line acts on the whole note.
+    (while (and (not (bobp)) (get-text-property (line-beginning-position) 'tiles-expanded))
+      (forward-line -1))
     (let ((inhibit-read-only t))
       (save-excursion
         (forward-line 1)
@@ -3879,6 +4295,23 @@ Respects manual display order set by M-up/M-down."
             (tiles--show-stitched-view files))
         (message nil)))))
 
+(defun tiles--date-filename (date)
+  "Convert a local DATE to a note filename, rejecting invalid dates."
+  (unless (string-match-p
+           (rx string-start (= 4 digit) "-" (= 2 digit) "-" (= 2 digit)
+               " " (= 2 digit) ":" (= 2 digit) (optional ":" (= 2 digit))
+               string-end)
+           date)
+    (user-error "Invalid date format, use YYYY-MM-DD HH:MM or YYYY-MM-DD HH:MM:SS"))
+  (let* ((name (concat "T" (replace-regexp-in-string "[- :]" "" date)
+                       (if (= (length date) 16) "00" "") ".org"))
+         (time (tiles--filename-to-time name)))
+    ;; encode-time normalizes impossible dates such as February 30.
+    (unless (and time (not (string-prefix-p "0000" date))
+                 (equal name (format-time-string "T%Y%m%d%H%M%S.org" time)))
+      (user-error "Invalid date or time: %s" date))
+    name))
+
 (defun tiles-notes-change-date ()
   "Change the date/time of the note on the current line.
 Prompts for a new date in YYYY-MM-DD HH:MM or YYYY-MM-DD HH:MM:SS format."
@@ -3887,31 +4320,17 @@ Prompts for a new date in YYYY-MM-DD HH:MM or YYYY-MM-DD HH:MM:SS format."
     (unless filepath
       (user-error "No note on this line"))
     (let* ((fname (file-name-nondirectory filepath))
-           (current-ts (tiles--filename-to-timestamp fname))
+           (current-ts (tiles--filename-to-timestamp fname t))
            (new-ts (read-string "New date (YYYY-MM-DD HH:MM[:SS]): " current-ts))
-           (parts (split-string new-ts "[-: ]" t)))
-      (when (= (length parts) 5)
-        (setq parts (append parts '("00"))))
-      (unless (= (length parts) 6)
-        (user-error "Invalid date format, use YYYY-MM-DD HH:MM or YYYY-MM-DD HH:MM:SS"))
-      (let* ((new-fname (format "T%s%s%s%s%s%s.org"
-                                (nth 0 parts) (nth 1 parts) (nth 2 parts)
-                                (nth 3 parts) (nth 4 parts) (nth 5 parts)))
-             (new-filepath (tiles--note-filepath new-fname filepath)))
-        (when (and (file-exists-p new-filepath)
-                   (not (equal filepath new-filepath)))
+           (new-fname (tiles--date-filename new-ts))
+           (new-filepath (tiles--note-filepath new-fname filepath)))
+      (unless (equal filepath new-filepath)
+        (when (file-exists-p new-filepath)
           (user-error "A note with that timestamp already exists"))
-        (unless (equal filepath new-filepath)
-          ;; If this file is open in the preview, close it first
-          (when (equal tiles--preview-file filepath)
-            (let* ((buf (get-file-buffer filepath))
-                   (win (when buf (get-buffer-window buf))))
-              (when win (delete-window win))
-              (when buf (kill-buffer buf))
-              (setq tiles--preview-file nil)))
-          (tiles--rename-note filepath new-filepath)
-          ;; Refresh the dashboard
-          (tiles-show-notes))))))
+        (tiles--rename-note filepath new-filepath)
+        (when (equal tiles--preview-file new-filepath)
+          (tiles--close-preview))
+        (tiles-show-notes)))))
 
 (defun tiles-notes-delete ()
   "Delete the note on the current line after confirmation.
@@ -3921,30 +4340,15 @@ Its attached files are deleted with it (to the trash when
   (let ((filepath (tiles--notes-current-file)))
     (unless filepath
       (user-error "No note on this line"))
-    (let* ((fname (file-name-nondirectory filepath))
-           (note-data (tiles--parse-note-file filepath))
-           (attached (length (tiles--note-attachments filepath)))
-           (preview (if note-data
-                        (truncate-string-to-width
-                         (string-trim
-                          (or (car (split-string
-                                    (tiles--strip-private-paragraphs
-                                     (plist-get note-data :content)) "\n" t))
-                              ""))
-                         60)
-                      "")))
-      (when (yes-or-no-p (format "Delete note %s (%s)%s? " fname preview
+    (let ((fname (file-name-nondirectory filepath))
+          (attached (length (tiles--note-attachments filepath))))
+      (when (yes-or-no-p (format "Delete note %s%s? " fname
                                  (pcase attached
                                    (0 "")
                                    (1 " and its attached file")
                                    (n (format " and its %d attached files" n)))))
-        ;; Close preview if showing this file
         (when (equal tiles--preview-file filepath)
-          (let* ((buf (get-file-buffer filepath))
-                 (win (when buf (get-buffer-window buf))))
-            (when win (delete-window win))
-            (when buf (kill-buffer buf))
-            (setq tiles--preview-file nil)))
+          (tiles--close-preview))
         (delete-file filepath)
         (tiles--attach-delete filepath)
         (tiles--evict-file filepath)
@@ -3954,73 +4358,78 @@ Its attached files are deleted with it (to the trash when
   "Return a propertized string for FILE's line in the notes viewer."
   (let* ((fname (file-name-nondirectory file))
          (timestamp (tiles--filename-to-timestamp fname))
-         (ts-face (tiles--timestamp-face fname))
-         (note-data (tiles--parse-note-file file))
-         (preview (if note-data (tiles--note-oneline-preview note-data) ""))
-         (tags (when note-data (plist-get note-data :tags)))
-         (tag-str (if (and tags (not (tiles--tags-inhibited-p)))
-                      (concat "  " (mapconcat #'identity tags "/"))
-                    ""))
-         (has-private (and (not tiles-preview-raw)
-                           note-data
-                           (let ((content (plist-get note-data :content)))
-                             (seq-some #'tiles--private-paragraph-p
-                                       (split-string (or content "") "\n\n+" t)))))
-         (separator (if has-private
-                        (concat " " (propertize "&" 'face 'tiles-tags))
-                      "  ")))
-    ;; The tags and the end of the line are aligned on the display, not
-    ;; by counting characters, which wide ones (CJK) would throw off.
-    (concat (propertize "  " 'tiles-filepath file)
-            (propertize timestamp 'face ts-face 'tiles-filepath file)
-            (propertize separator 'tiles-filepath file)
-            (propertize preview 'tiles-filepath file)
-            (tiles--align-to (+ 2 (string-width timestamp) 2 tiles-preview-length) file)
-            (propertize tag-str 'face 'tiles-tags 'tiles-filepath file)
-            (tiles--align-to tiles--line-target-width file))))
+         (indent (tiles--dashboard-indent))
+         (prefix (pcase indent
+                   (20 (concat "  " timestamp))
+                   (14 (concat "  " (substring timestamp 0 10)))
+                   (_ "")))
+         (data (tiles--parse-note-file file))
+         (preview (tiles--note-oneline-preview data))
+         (tags (unless (tiles--tags-inhibited-p) (plist-get data :tags)))
+         (column (+ indent (or tiles--preview-width tiles-preview-length)))
+         (room (- tiles--line-target-width column 2))
+         (private (and (not tiles-preview-raw)
+                       (seq-some #'tiles--private-paragraph-p
+                                 (split-string (or (plist-get data :content) "")
+                                               tiles--paragraph-separator t)))))
+    (propertize
+     (concat (propertize prefix 'face (tiles--timestamp-face fname))
+             (if private (propertize " &" 'face 'tiles-tags) "  ")
+             preview
+             (when (and tags (> room 2))
+               (concat (tiles--align-to column)
+                       (propertize (concat "  " (tiles--fit-line (string-join tags "/") (- room 2)))
+                                   'face 'tiles-tags)))
+             (tiles--align-to tiles--line-target-width))
+     'tiles-filepath file)))
+
+(defun tiles--replace-note-row (file data)
+  "Replace the dashboard row at point for FILE, including details from DATA."
+  (let ((start (line-beginning-position))
+        (expanded (get-text-property (line-beginning-position 2) 'tiles-expanded))
+        (inhibit-read-only t))
+    (forward-line 1)
+    (while (and (not (eobp)) (get-text-property (point) 'tiles-expanded))
+      (forward-line 1))
+    ;; Keep the last newline so a cursor on the next note stays there.
+    (delete-region start (1- (point)))
+    (goto-char start)
+    (insert (tiles--render-note-line file))
+    (when expanded
+      (insert "\n" (string-remove-suffix "\n" (tiles--note-expanded-extra data file))))))
 
 (defun tiles--refresh-note-line (filepath)
-  "Refresh the line for FILEPATH in the notes viewer buffer."
-  ;; Invalidate cache so we re-read from disk
-  (remhash filepath tiles--cache)
-  (let ((notes-buf (get-buffer tiles--notes-buffer-name)))
-    (when notes-buf
-      (with-current-buffer notes-buf
-        (let ((inhibit-read-only t))
-          (save-excursion
-            (goto-char (point-min))
-            (while (not (eobp))
-              (when (equal (get-text-property (point) 'tiles-filepath) filepath)
-                (let ((line-start (line-beginning-position))
-                      (line-end (line-end-position)))
-                  (delete-region line-start line-end)
-                  (insert (tiles--render-note-line filepath)))
-                (end-of-line))
-              (forward-line 1))))))))
+  "Reindex FILEPATH and refresh its row if it is displayed."
+  (when-let* ((data (tiles--reindex-file filepath))
+              (notes-buf (get-buffer tiles--notes-buffer-name)))
+    (with-current-buffer notes-buf
+      (save-excursion
+        (goto-char (point-min))
+        (when (text-property-search-forward 'tiles-filepath filepath #'equal)
+          (tiles--replace-note-row filepath data))))))
 
 (defun tiles--after-save-hook ()
-  "Hook to refresh the notes viewer after saving a tile file."
-  (let ((filepath (buffer-file-name)))
-    (when (and filepath
-               (string-prefix-p (expand-file-name tiles-directory)
-                                (expand-file-name filepath)))
-      (tiles--refresh-note-line filepath))))
+  "Keep saved notes searchable even without a dashboard or file watches."
+  (when (tiles--note-in-directory-p buffer-file-name)
+    (tiles--refresh-note-line buffer-file-name)))
+
+(add-hook 'after-save-hook #'tiles--after-save-hook)
+
+(defun tiles--restore-layout (layout)
+  "Restore LAYOUT in its original frame if still selected."
+  (when (and layout (eq (window-configuration-frame layout) (selected-frame)))
+    (set-window-configuration layout)))
 
 (defun tiles-notes-quit ()
-  "Quit the notes viewer."
+  "Quit the notes viewer and restore the previous window layout."
   (interactive)
-  (remove-hook 'after-save-hook #'tiles--after-save-hook)
-  (setq tiles--notes-filter nil)
-  (setq tiles--notes-page 0)
-  (let ((notes-buf (get-buffer tiles--notes-buffer-name)))
-    (when notes-buf (kill-buffer notes-buf)))
-  ;; Close the preview window but keep the file buffer (in case of unsaved edits)
-  (when tiles--preview-file
-    (let* ((buf (get-file-buffer tiles--preview-file))
-           (win (when buf (get-buffer-window buf))))
-      (when win (delete-window win)))
-    (setq tiles--preview-file nil))
-  (delete-other-windows))
+  (setq tiles--notes-filter nil tiles--notes-page 0)
+  (when-let* ((buf (get-buffer tiles--notes-buffer-name)))
+    (let ((layout (buffer-local-value 'tiles--return-layout buf)))
+      ;; Keep visited notes alive, including unsaved edits in the preview.
+      (setq tiles--preview-file nil tiles--preview-window nil)
+      (kill-buffer buf)
+      (tiles--restore-layout layout))))
 
 ;;; Similar Notes
 
@@ -4038,12 +4447,6 @@ Its attached files are deleted with it (to the trash when
   "Minimum length of a content token considered for similarity scoring."
   :type 'integer
   :group 'tiles)
-
-(defvar-local tiles--similar-region-start nil
-  "Start marker of the inserted similar-notes block, or nil if hidden.")
-
-(defvar-local tiles--similar-region-end nil
-  "End marker of the inserted similar-notes block, or nil if hidden.")
 
 (defun tiles--tokenize-content (content)
   "Return a deduplicated list of lowercase tokens from CONTENT.
@@ -4111,44 +4514,42 @@ Each element is (SCORE . OTHER-FILEPATH), highest score first."
 
 (defun tiles--similar-clear ()
   "Remove the inserted similar-notes block from the current buffer."
-  (when (and tiles--similar-region-start tiles--similar-region-end)
-    (let ((inhibit-read-only t)
-          (was-modified (buffer-modified-p)))
-      (delete-region tiles--similar-region-start tiles--similar-region-end)
-      (set-marker tiles--similar-region-start nil)
-      (set-marker tiles--similar-region-end nil)
-      (setq tiles--similar-region-start nil
-            tiles--similar-region-end nil)
-      (set-buffer-modified-p was-modified)
-      (when font-lock-mode (font-lock-flush)))))
+  (when tiles--similar-region
+    (save-restriction
+      (widen)
+      (tiles--without-visiting
+        (delete-region (car tiles--similar-region) (cdr tiles--similar-region))))
+    (set-marker (car tiles--similar-region) nil)
+    (set-marker (cdr tiles--similar-region) nil)
+    (setq tiles--similar-region nil)
+    (when font-lock-mode (font-lock-flush))))
 
 (defun tiles--similar-insert (filepath)
   "Append the top similar notes for FILEPATH to the current buffer.
 Returns the number of notes inserted, or nil when none were found."
   (let ((matches (tiles--similar-notes filepath)))
     (when matches
-      (let ((was-modified (buffer-modified-p))
-            (inhibit-read-only t))
+      ;; Prepare the entire block before touching the note.  Its markers
+      ;; include the separator, even when the file has no final newline.
+      (let ((text (mapconcat
+                   (lambda (match)
+                     (let ((data (tiles--parse-note-file (cdr match))))
+                       (string-trim (tiles--strip-private-paragraphs
+                                     (or (plist-get data :content) "")))))
+                   matches "\n\n")))
         (save-excursion
-          (goto-char (point-max))
-          (unless (bolp) (insert "\n"))
-          (insert "\n")
-          (setq tiles--similar-region-start (point-marker))
-          (set-marker-insertion-type tiles--similar-region-start nil)
-          (dolist (m matches)
-            (let* ((f (cdr m))
-                   (data (tiles--parse-note-file f))
-                   (content (string-trim
-                             (or (tiles--strip-private-paragraphs
-                                  (plist-get data :content))
-                                 ""))))
-              (insert content "\n\n")))
-          (setq tiles--similar-region-end (point-marker))
-          (set-marker-insertion-type tiles--similar-region-end t))
-        (set-buffer-modified-p was-modified)
+          (save-restriction
+            (widen)
+            (goto-char (point-max))
+            (let ((start (point)))
+              (tiles--without-visiting
+                (insert (propertize (concat (if (bolp) "\n" "\n\n") text "\n\n")
+                                    'read-only t 'tiles-note-list t))
+                (setq tiles--similar-region (cons (copy-marker start t) (point-marker)))))))
         (when font-lock-mode (font-lock-flush))
         (length matches)))))
 
+;;;###autoload
 (defun tiles-show-similar ()
   "Toggle a block of notes similar to the current tile at end of buffer.
 Scores notes by TF-IDF over shared content tokens; tokens that are
@@ -4158,7 +4559,7 @@ boost.  Press \\[tiles-show-similar] again to remove the block."
   (let ((filepath (buffer-file-name)))
     (unless (and filepath (tiles--tile-file-p filepath))
       (user-error "Not visiting a tile file"))
-    (if (and tiles--similar-region-start tiles--similar-region-end)
+    (if tiles--similar-region
         (progn (tiles--similar-clear)
                (message "Similar notes hidden."))
       (let ((n (tiles--similar-insert filepath)))
@@ -4168,20 +4569,29 @@ boost.  Press \\[tiles-show-similar] again to remove the block."
           (message "No similar notes found."))))))
 
 (defun tiles-readonly-quit ()
-  "Bury the current read-only tile buffer and delete its window."
+  "Leave the reader, preserving notes that were already open."
   (interactive)
-  (quit-window t))
+  (if (not tiles--reader-previous)
+      (quit-window t)
+    (if (eq tiles--reader-previous 'editable)
+        (tiles-readonly-edit)
+      (tiles--similar-clear)
+      (tiles-readonly-mode -1))
+    (quit-window)))
 
 (defvar tiles-readonly-mode-map
   (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "e") #'tiles-readonly-edit)
     (define-key map (kbd "m") #'tiles-show-similar)
     (define-key map (kbd "q") #'tiles-readonly-quit)
     map)
   "Keymap for `tiles-readonly-mode'.")
 
+;;;###autoload
 (define-minor-mode tiles-readonly-mode
   "Minor mode for read-only TILES note buffers.
-Press \\<tiles-readonly-mode-map>\\[tiles-show-similar] to list notes similar to the current tile."
+Press \\<tiles-readonly-mode-map>\\[tiles-readonly-edit] to edit in place,
+\\[tiles-show-similar] to toggle similar notes, or \\[tiles-readonly-quit] to quit."
   :lighter " Tile-RO"
   :keymap tiles-readonly-mode-map)
 
@@ -4208,11 +4618,16 @@ Press \\<tiles-readonly-mode-map>\\[tiles-show-similar] to list notes similar to
   (setq-local cursor-type 'box)
   (hl-line-mode 1))
 
+(defun tiles--search-layout ()
+  "Keep the original layout across search and stitched view switches."
+  (or (and (derived-mode-p 'tiles-search-view-mode 'tiles-stitched-view-mode)
+           tiles--return-layout)
+      (current-window-configuration)))
+
 (defun tiles--show-search-view (results)
   "Display RESULTS in two-panel search view."
-  (delete-other-windows)
-  ;; Create search results buffer (upper panel)
-  (let ((search-buf (get-buffer-create tiles--search-buffer-name)))
+  (let ((search-buf (get-buffer-create tiles--search-buffer-name))
+        (layout (tiles--search-layout)))
     (switch-to-buffer search-buf)
     (let ((inhibit-read-only t))
       (erase-buffer)
@@ -4222,13 +4637,13 @@ Press \\<tiles-readonly-mode-map>\\[tiles-show-similar] to list notes similar to
                 "\n"))
       (goto-char (point-min)))
     (tiles-search-view-mode)
-    ;; Split for preview (lower panel)
-    (split-window-below)
-    (other-window 1)
-    (switch-to-buffer (get-buffer-create tiles--preview-buffer-name))
-    (org-mode)
-    (setq buffer-read-only t)
-    (other-window 1)
+    (setq tiles--return-layout layout)
+    (let ((preview (get-buffer-create tiles--preview-buffer-name)))
+      (with-current-buffer preview
+        (org-mode)
+        (setq buffer-read-only t))
+      (unless (get-buffer-window preview)
+        (set-window-buffer (split-window-below) preview)))
     ;; Update preview for first result
     (tiles--update-preview)))
 
@@ -4271,6 +4686,7 @@ Press \\<tiles-readonly-mode-map>\\[tiles-show-similar] to list notes similar to
     (when filepath
       (tiles-quit)
       (find-file filepath)
+      (tiles-readonly-edit)
       (tiles--enable-tag-line-fontification))))
 
 (defun tiles-toggle-view ()
@@ -4304,13 +4720,14 @@ Press \\<tiles-readonly-mode-map>\\[tiles-show-similar] to list notes similar to
 (defun tiles-quit ()
   "Quit TILES view and clean up buffers."
   (interactive)
-  (let ((search-buf (get-buffer tiles--search-buffer-name))
+  (let ((layout tiles--return-layout)
+        (search-buf (get-buffer tiles--search-buffer-name))
         (preview-buf (get-buffer tiles--preview-buffer-name))
         (stitched-buf (get-buffer tiles--stitched-buffer-name)))
     (when search-buf (kill-buffer search-buf))
     (when preview-buf (kill-buffer preview-buf))
-    (when stitched-buf (kill-buffer stitched-buf)))
-  (delete-other-windows))
+    (when stitched-buf (kill-buffer stitched-buf))
+    (tiles--restore-layout layout)))
 
 ;;; Stitched View Mode
 
@@ -4335,9 +4752,11 @@ Press \\<tiles-readonly-mode-map>\\[tiles-show-similar] to list notes similar to
 
 (defun tiles--show-stitched-view (results)
   "Display RESULTS in stitched view."
-  (delete-other-windows)
   (let ((buf (get-buffer-create tiles--stitched-buffer-name))
+        (layout (tiles--search-layout))
         (boundaries nil))
+    (when-let* ((preview (get-buffer-window tiles--preview-buffer-name)))
+      (when (window-deletable-p preview) (delete-window preview)))
     (switch-to-buffer buf)
     (let ((inhibit-read-only t))
       (erase-buffer)
@@ -4350,7 +4769,8 @@ Press \\<tiles-readonly-mode-map>\\[tiles-show-similar] to list notes similar to
             (insert "\n\n"))))
       (goto-char (point-min)))
     (tiles-stitched-view-mode)
-    (setq tiles--stitched-boundaries (nreverse boundaries))
+    (setq tiles--return-layout layout
+          tiles--stitched-boundaries (nreverse boundaries))
     ;; Kill other tiles buffers
     (let ((search-buf (get-buffer tiles--search-buffer-name))
           (preview-buf (get-buffer tiles--preview-buffer-name)))
@@ -4400,11 +4820,7 @@ Press \\<tiles-readonly-mode-map>\\[tiles-show-similar] to list notes similar to
     (if filepath
         (progn
           (tiles-quit)
-          (find-file filepath)
-          (goto-char (point-min))
-          (tiles--enable-tag-line-fontification)
-          (when tiles-focus-default
-            (tiles-focus-mode 1)))
+          (tiles--visit-note filepath))
       (message "No note at point"))))
 
 (defun tiles-stitched-toggle-view ()
@@ -4421,6 +4837,8 @@ Press \\<tiles-readonly-mode-map>\\[tiles-show-similar] to list notes similar to
 Supports :tags, :keywords, :sort (\"newest\" or \"oldest\"), and :limit."
   (let* ((tags (plist-get params :tags))
          (keywords (plist-get params :keywords))
+         (tag-query (when tags (tiles--parse-tag-query tags)))
+         (keyword-query (when keywords (tiles--parse-keyword-query keywords)))
          (sort-order (or (plist-get params :sort) "newest"))
          (limit (plist-get params :limit))
          (files (tiles--get-all-tile-files))
@@ -4430,11 +4848,9 @@ Supports :tags, :keywords, :sort (\"newest\" or \"oldest\"), and :limit."
              (let ((note-data (tiles--parse-note-file file)))
                (and note-data
                     (or (not tags)
-                        (tiles--note-matches-tag-p
-                         note-data (tiles--parse-tag-query tags)))
+                        (tiles--note-matches-tag-p note-data tag-query))
                     (or (not keywords)
-                        (tiles--note-matches-keyword-p
-                         note-data (tiles--parse-keyword-query keywords))))))
+                        (tiles--note-matches-keyword-p note-data keyword-query)))))
            files)))
     (when (equal sort-order "oldest")
       (setq filtered (nreverse filtered)))
@@ -4442,6 +4858,7 @@ Supports :tags, :keywords, :sort (\"newest\" or \"oldest\"), and :limit."
         (seq-take filtered limit)
       filtered)))
 
+;;;###autoload
 (defun org-dblock-write:tiles-notes (params)
   "Dynamic block: insert a list of matching TILES notes as org links.
 PARAMS supports :tags, :keywords, :sort (\"newest\"/\"oldest\"), :limit."
@@ -4473,6 +4890,7 @@ Matches patterns like *2026-146* or *2026-F01* at the start of the string."
   (when (string-match "\\`\\*\\([0-9]\\{4\\}-[A-Za-z0-9]+\\)\\*" content)
     (match-string 1 content)))
 
+;;;###autoload
 (defun org-dblock-write:tiles-files (params)
   "Dynamic block: embed the contents of matching TILES notes.
 PARAMS supports :tags, :keywords, :sort (\"newest\"/\"oldest\"), :limit,
@@ -4526,12 +4944,14 @@ When :link-from-btag is non-nil, the anchor href is resolved as follows:
                 (insert content)
                 (insert "\n")))))))))
 
-;; Register dblocks for C-c C-x x insertion menu
-(when (boundp 'org-dynamic-block-alist)
-  (add-to-list 'org-dynamic-block-alist
-               '("tiles-notes" . org-dblock-write:tiles-notes))
-  (add-to-list 'org-dynamic-block-alist
-               '("tiles-files" . org-dblock-write:tiles-files)))
+;; Org calls a creator with no arguments when inserting a block.  The
+;; writers above receive parameters only when Org updates that block.
+;;;###autoload
+(with-eval-after-load 'org
+  (org-dynamic-block-define "tiles-notes"
+    (lambda () (org-create-dblock '(:name "tiles-notes"))))
+  (org-dynamic-block-define "tiles-files"
+    (lambda () (org-create-dblock '(:name "tiles-files")))))
 
 ;;; Web archives (WARC)
 
@@ -4564,7 +4984,7 @@ When :link-from-btag is non-nil, the anchor href is resolved as follows:
 (declare-function org-link-make-string "ol" (link &optional description))
 (declare-function org-open-at-point "org" (&optional arg))
 (declare-function org-table-align "org-table" ())
-(declare-function org-table-map-tables "org-table" (f &optional quietly))
+(declare-function org-table-map-tables "org-table")
 ;; EWW is loaded only for the EWW view (`tiles--warc-require-eww').
 (declare-function eww-mode "eww" ())
 (declare-function eww-save-history "eww" ())
@@ -6664,17 +7084,15 @@ Interactively, save the record at point or of the current buffer."
   (setq file (expand-file-name file))
   (when (file-directory-p file)
     (setq file (expand-file-name (tiles--warc-payload-file-name record) file)))
-  (when (and (file-exists-p file)
-             (not (y-or-n-p (format "Overwrite %s? " file))))
-    (user-error "Payload not saved"))
-  (let ((payload (tiles--warc-record-payload archive
-                                         (tiles--warc-resolve archive record t))))
-    (with-temp-buffer
-      (set-buffer-multibyte nil)
-      (insert payload)
-      (let ((coding-system-for-write 'no-conversion))
-        (write-region nil nil file)))
-    (message "Saved %s (%s)" file (file-size-human-readable (length payload)))))
+  (let ((replace (file-exists-p file)))
+    (when (and replace (not (y-or-n-p (format "Overwrite %s? " file))))
+      (user-error "Payload not saved"))
+    (let ((payload (tiles--warc-record-payload archive
+                                               (tiles--warc-resolve archive record t)))
+          (coding-system-for-write 'no-conversion))
+      (tiles--publish-file file replace
+                           (lambda (tmp) (write-region payload nil tmp nil 'silent)))
+      (message "Saved %s (%s)" file (file-size-human-readable (length payload))))))
 
 ;;;; EWW
 
@@ -7641,9 +8059,26 @@ pages."
             "Connection: close\r\n"
             "\r\n")))
 
-(defun tiles--warc-response-complete-p (buffer)
-  "Return non-nil if BUFFER holds a whole HTTP response of known length.
-Other responses end when the server closes the connection."
+(defun tiles--warc-chunks-complete-p ()
+  "Check HTTP chunks from point through the terminating trailer line."
+  (catch 'complete
+    (while (looking-at "\\([0-9a-fA-F]+\\)\\(?:;[^\r\n]*\\)?\r?\n")
+      (let ((size (string-to-number (match-string 1) 16)))
+        (goto-char (match-end 0))
+        (when (zerop size)
+          (while (looking-at "[^\r\n]+\r?\n")
+            (goto-char (match-end 0)))
+          (throw 'complete (looking-at-p "\r?\n")))
+        (when (> size (- (point-max) (point)))
+          (throw 'complete nil))
+        (forward-char size)
+        (unless (looking-at "\r?\n") (throw 'complete nil))
+        (goto-char (match-end 0))))))
+
+(defun tiles--warc-response-complete-p (buffer &optional closed)
+  "Return non-nil if BUFFER holds a complete HTTP response.
+CLOSED means the connection ended.  Only unframed bodies may rely
+on connection close alone to indicate completion."
   (with-current-buffer buffer
     (save-excursion
       (goto-char (point-min))
@@ -7653,9 +8088,16 @@ Other responses end when the server closes the connection."
               (case-fold-search t))
           (cond
            ((string-match-p "\\`HTTP/[0-9.]+[ \t]+\\(?:204\\|304\\)" head) t)
-           ((string-match-p "^transfer-encoding:.*chunked" head) nil)
+           ((string-match-p "^transfer-encoding:.*chunked" head)
+            ;; Scan the chunks only on close or a possible final blank line.
+            (and (or closed
+                     (save-excursion
+                       (goto-char (point-max))
+                       (looking-back "\n\r?\n" (max (point-min) (- (point) 3)))))
+                 (tiles--warc-chunks-complete-p)))
            ((string-match "^content-length:[ \t]*\\([0-9]+\\)" head)
-            (>= body (string-to-number (match-string 1 head))))))))))
+            (>= body (string-to-number (match-string 1 head))))
+           (t closed)))))))
 
 (defun tiles--warc-fetch-start (url callback &optional progress accept)
   "Start fetching URL in the background and return a function that stops it.
@@ -7717,9 +8159,9 @@ value of the request's Accept header (see `tiles--warc-http-request')."
              (process-send-string process request))
             ((string-prefix-p "failed" event)
              (finish (format "Cannot connect to %s: %s" host (string-trim event))))
-            ;; Other responses end when the server closes the connection.
-            ((not (process-live-p process))
-             (finish))))
+            ((and (not done) (not (process-live-p process)))
+             (finish (unless (tiles--warc-response-complete-p buffer t)
+                       (format "Incomplete HTTP response from %s" host))))))
          (check-activity ()
            (when (> (- (float-time) active) tiles-warc-capture-timeout)
              (finish (format "No data from %s for %d seconds"
@@ -7907,14 +8349,19 @@ The head is compressed, and the body when `tiles--warc-compressible-p'."
   "Add the records of EXCHANGES to the archive FILE, creating it if needed.
 A new archive is compressed if FILE ends in .gz; records are added to
 an existing archive in its own format."
-  (let* ((new (or (not (file-exists-p file))
-                  (zerop (file-attribute-size (file-attributes file)))))
+  (make-directory (file-name-directory file) t)
+  (tiles--with-writer-lock
+   file (lambda () (tiles--warc-stage-capture file exchanges))))
+
+(defun tiles--warc-stage-capture (file exchanges)
+  "Stage EXCHANGES before replacing FILE so a failed append leaves it intact."
+  (let* ((exists (file-exists-p file))
+         (new (or (not exists) (zerop (file-attribute-size (file-attributes file)))))
          (compress (if new
                        (string-match-p "\\.gz\\'" file)
                      (eq (tiles--warc-archive-format file) 'gzip)))
          (records (append (and new (list (tiles--warc-warcinfo-record file)))
                           (mapcan #'tiles--warc-exchange-records exchanges))))
-    (make-directory (file-name-directory file) t)
     (with-temp-buffer
       (set-buffer-multibyte nil)
       (dolist (record records)
@@ -7924,7 +8371,11 @@ an existing archive in its own format."
           (dolist (part record)
             (insert (car part)))))
       (let ((coding-system-for-write 'no-conversion))
-        (write-region nil nil file (not new) 'silent)))))
+        (tiles--publish-file
+         file exists
+         (lambda (tmp)
+           (unless new (copy-file file tmp t))
+           (write-region nil nil tmp (not new) 'silent)))))))
 
 ;;;###autoload
 (defun tiles-warc-capture (url &optional file)
@@ -8139,14 +8590,23 @@ dot that the `jka-compr' handler matches.")
 (defconst tiles--warc-auto-mode-entry '("\\.warc\\'" . tiles-warc-visit)
   "The entry of `auto-mode-alist' that shows the WARC files visited.")
 
+(defvar tiles--warc-dired-previous nil
+  "Remapping of `dired-find-file' in effect before archiving was enabled.")
+
 (defun tiles--warc-dired-setup (on)
-  "Make RET in Dired open WARC files with `tiles-warc-open' if ON, else not."
-  (if on
-      (keymap-set dired-mode-map "<remap> <dired-find-file>"
-                  #'tiles-warc-dired-find-file)
-    (when (eq (lookup-key dired-mode-map [remap dired-find-file])
-              'tiles-warc-dired-find-file)
-      (keymap-unset dired-mode-map "<remap> <dired-find-file>" t))))
+  "Install the WARC opener in Dired if ON, or restore the previous remap."
+  (let* ((key "<remap> <dired-find-file>")
+         (binding (keymap-lookup dired-mode-map key)))
+    (cond
+     ((and on (not (eq binding #'tiles-warc-dired-find-file)))
+      (setq tiles--warc-dired-previous binding)
+      (keymap-set dired-mode-map key #'tiles-warc-dired-find-file))
+     ((not on)
+      (when (eq binding #'tiles-warc-dired-find-file)
+        (if tiles--warc-dired-previous
+            (keymap-set dired-mode-map key tiles--warc-dired-previous)
+          (keymap-unset dired-mode-map key t)))
+      (setq tiles--warc-dired-previous nil)))))
 
 (defun tiles--warc-setup (on)
   "Set up how Emacs opens WARC files if ON, otherwise undo it.
@@ -8166,7 +8626,8 @@ Dired opens WARC files with `tiles-warc-open'.  It follows
 
 ;; Dired loaded later is set up as `tiles-archive-urls' says by then.
 (with-eval-after-load 'dired
-  (tiles--warc-dired-setup tiles-archive-urls))
+  (when (fboundp 'tiles--warc-dired-setup)
+    (tiles--warc-dired-setup tiles-archive-urls)))
 
 (defun tiles--archive-urls-watcher (_symbol newval operation _where)
   "Follow a new value of `tiles-archive-urls' with `tiles--warc-setup'.
@@ -8188,6 +8649,34 @@ plain (setq tiles-archive-urls t) is enough to turn archiving on."
     (tiles--preload-schedule)
   (add-hook 'after-init-hook #'tiles--preload-schedule))
 
+(defun tiles-unload-function ()
+  "Undo TILES integrations before Emacs unloads the package."
+  (when tiles--archive-current
+    (user-error "A TILES archive is in progress.  Wait for it to finish before unloading"))
+  ;; Remove generated text before removing the hook that excludes it
+  ;; from saves.  Keep the note buffers and any unsaved edits alive.
+  (dolist (buf (buffer-list))
+    (with-current-buffer buf
+      (when (or tiles--archive-list tiles--similar-region)
+        (tiles--archive-list-remove))
+      (when (and (local-variable-p 'font-lock-keywords)
+                 (assq 'tiles--tag-line-matcher font-lock-keywords))
+        (font-lock-remove-keywords nil tiles--tag-line-keywords))))
+  (tiles--preload-cancel)
+  (tiles--stop-file-watch)
+  (tiles--save-disk-cache)
+  (maphash (lambda (_file timer) (cancel-timer timer)) tiles--archive-scan-timers)
+  (remove-variable-watcher 'tiles-archive-urls #'tiles--archive-urls-watcher)
+  (tiles--warc-setup nil)
+  (remove-hook 'write-region-annotate-functions #'tiles--archive-list-annotate)
+  (remove-hook 'org-export-before-processing-functions #'tiles--prepare-export)
+  (advice-remove 'org-export-async-start #'tiles--async-export)
+  ;; Installed packages retain the menu and autoloadable block writers.
+  (unless (featurep 'tiles-autoloads)
+    (dolist (type '("tiles-notes" "tiles-files"))
+      (setq org-dynamic-block-alist (assoc-delete-all type org-dynamic-block-alist))))
+  nil)
+
 ;;; Keybindings
 
 ;;;###autoload
@@ -8200,7 +8689,7 @@ plain (setq tiles-archive-urls t) is enough to turn archiving on."
     (define-key map (kbd "t") #'tiles-tag-search)
     (define-key map (kbd "k") #'tiles-keyword-search)
     map)
-  "Keymap for TILES commands, bound under `C-c m'.")
+  "Prefix map for TILES commands, suitable for binding to `C-c m'.")
 
 ;; To bind the command map, add to your init.el:
 ;; (global-set-key (kbd "C-c m") tiles-command-map)

@@ -1106,6 +1106,22 @@ archives go to a temporary directory, bound to `tiles-warc-test--dir'."
       (should (equal (tiles--warc-record-payload archive (tiles-warc-test--record-at archive 2))
                      "still open")))))
 
+(ert-deftest tiles-warc-test-partial-append ()
+  "A short write while adding records leaves the original archive intact."
+  (tiles-warc-test--with-archive (file archive (apply #'concat (tiles-warc-test--records)))
+    (let ((digest (tiles--file-digest file))
+          (write (symbol-function 'write-region))
+          attempted)
+      (cl-letf (((symbol-function 'write-region)
+                 (lambda (_beg _end path &rest _)
+                   (setq attempted path)
+                   (funcall write "Partial record" nil path t 'silent)
+                   (signal 'file-error (list "No space left on device" path)))))
+        (should-error (tiles--warc-write-capture file nil) :type 'file-error))
+      (should attempted)
+      (should-not (file-exists-p attempted))
+      (should (equal digest (tiles--file-digest file))))))
+
 (ert-deftest tiles-warc-test-capture-add ()
   "Pages can be added to an existing archive."
   (tiles-warc-test--with-server (base (tiles-warc-test--routes))
@@ -1225,6 +1241,24 @@ Return the list of arguments the callback got."
                      (mapcar (lambda (path) (concat base path))
                              '("/old" "/new" "/final" "/"))))
       (should (equal (length (directory-files tiles-warc-test--dir nil "\\.warc")) 0)))))
+
+(ert-deftest tiles-warc-test-incomplete-downloads ()
+  "A truncated page fails before it can create an archive or count as known."
+  (tiles-warc-test--with-server
+      (base '(("/head" . "HTTP/1.1 200 OK\r\nContent-Length: 8\r\n")
+              ("/short" . "HTTP/1.1 200 OK\r\nContent-Length: 8\r\n\r\nabc")
+              ("/chunk" . "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n8\r\nabc")
+              ("/last" . "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n")
+              ("/trailer" . "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\nKey: value\r\n")
+              ("/closed" . "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\ncomplete")))
+    (let ((file (expand-file-name "page.warc" tiles-warc-test--dir)))
+      (dolist (path '("/head" "/short" "/chunk" "/last" "/trailer"))
+        (let ((result (tiles-warc-test--capture-in-background (concat base path) file)))
+          (should-not (car result))
+          (should (string-match-p "Incomplete HTTP response" (nth 2 result)))
+          (should-not (file-exists-p file))))
+      (should (equal (tiles-warc-test--capture-in-background (concat base "/closed") file)
+                     (list file 200 nil))))))
 
 (ert-deftest tiles-warc-test-capture-in-background-errors ()
   (tiles-warc-test--with-server (base (tiles-warc-test--routes))

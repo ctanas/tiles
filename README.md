@@ -1,6 +1,8 @@
 # Tagged Instant Lightweight Emacs Snippets (TILES)
 
-TILES is an Emacs package for taking quick, title-less notes. 
+TILES is an Emacs package for taking quick, title-less notes.
+
+**[TILES 0.8](#changelog)** changes the dashboard shortcuts. Press `RET` to read, `e` to edit in place, or `M-RET` to edit directly. See the [project page](https://ctanas.github.io/tiles/) for a tour.
 
 Each note (or *tile*, if you will) is a single paragraph stored in its own org file, organized through tags and bold keywords rather than hierarchies. TILES tries to keep it simple: there are no dependencies (except for Emacs, version 29.1 at least), no links between notes (except the [Org Mode](https://orgmode.org/org.html) syntax), no backlinks, no graphs, no database; every note is a paragraph in its own text file.
 
@@ -14,7 +16,7 @@ I created this package because I wanted a note taking system with the following 
 - can use the Dynamic Block features in Org Mode (like [Denote](https://protesilaos.com/emacs/denote) and [Denote Org](https://protesilaos.com/emacs/denote-org), ideal if you want to use your notes to create other documents;
 - can stitch notes together, after applying a search filter (like [Howm](https://kaorahi.github.io/howm), ideal if you want to use your notes to create other documents;
 - uses tags for hierarchy but also uses bold keywords (extracted automatically from words that are marked as bold);
-- can have follow-up text inside a note (and *undertile*, if you will), a kind of a meta-content (a private content inside a note), which is a paragraph prefixed with '&&' hidden everywhere (not exported with Dynamic Blocks actions) except expanded view in the dashboard and, of course, in note editing buffer;
+- supports [private paragraphs](#private-paragraphs) beginning with `&&`, visible when you open a note or expand it in the dashboard
 - search after tags and/or keywords only (who really wants to search for anything else?);
 - no external dependencies needed except at least version 29.1 of Emacs and Org Mode (built-in);
 - uses [Org Mode](https://orgmode.org/org.html) format for bold, italic, links, in-line footnotes;
@@ -99,7 +101,11 @@ Set your notes directory (default `~/notes/tiles/`):
 
 ### Global keybindings
 
-All commands are under the `C-c m` prefix:
+To use the shortcuts below, bind the command map after loading TILES.
+
+```elisp
+(global-set-key (kbd "C-c m") tiles-command-map)
+```
 
 | Key       | Command                | Description                    |
 |-----------|------------------------|--------------------------------|
@@ -112,14 +118,16 @@ All commands are under the `C-c m` prefix:
 
 ### Dashboard
 
-`C-c m m` launches the dashboard, which displays a chronological list of all notes. Each entry shows color-coded timestamps (showing hours and minutes to save space), inline previews, tags, and keywords. Timestamps are color-coded: green for today, darker green for recent (< 2 weeks), faded grey for older notes. The selection highlight is Lufthansa yellow. While the dashboard displays truncated timestamps for brevity, the actual filenames include timestamps down to the second level, allowing you to create multiple notes within the same minute without conflicts.
+`C-c m m` opens the dashboard in the selected window, newest notes first. Each row shows a timestamp, a preview and the note's tags. Timestamps are green for today's notes, a second shade of green for the last two weeks, and grey for older notes. Light themes use a yellow selection, dark themes a muted gold.
+
+The dashboard adapts when you resize the window. Narrow windows shorten timestamps and reserve more space for the text. Press `?` for the full list of available keys and `q` to return. Quitting the dashboard or search restores the previous window layout. Unsaved preview edits stay in their buffers.
 
 ```
-  *T*agged *I*nstant *L*ightweight *E*macs *S*nippets (TILES), v0.7 | 42 notes | loaded in 0.023s
+  *T*agged *I*nstant *L*ightweight *E*macs *S*nippets (TILES), v0.8 | 42 notes | loaded in 0.023s
   ════════════════════════════════════════════════════════════════════════
-  [SPC] view, [RET] open, [TAB] expand, [f] format, [d] chg date, [u] touch, [0] stitch, [D] delete, [g] refresh, [+] more, [q] quit
-  [t] filter tag, [k] filter keyword, [F] exclude tags, [T] list tags, [K] list keywords, [c] clr search, [C] clr excl, [l] new tile
-  7 days until New Moon: Mon, 17 February 2026
+  [SPC] view, [RET] open, [M-RET] edit note, [TAB] expand, [f] format, [d] chng date, [u] touch, [w] copy, [0] stitch, [D] delete, [g] refresh
+  [t] filter tag, [k] filter keyword, [F] exclude tags, [T] list tags, [K] list keywords, [c] clr search, [C] clr excl, [l] new tile, [q] quit
+  7 days until New Moon: Tue, 17 February 2026 > showing 42/42
   ──────────────────────────────────────────────────────────────────────
 
   2026-02-06 08:12  Hello world, I'm the first tile!  meta/test
@@ -131,9 +139,10 @@ Dashboard keybindings:
 | Key       | Action                                        |
 |-----------|-----------------------------------------------|
 | `n/p`     | Navigate notes                                |
+| `?`       | Show all dashboard keys                       |
 | `SPC`     | Open editable preview split (follows cursor)  |
-| `RET`     | Open note file                                |
-| `M-RET`   | Open note file read-only                      |
+| `RET`     | Open read-only, then press `e` to edit in place |
+| `M-RET`   | Edit the note directly                        |
 | `TAB`     | Toggle expanded view (private &&, keywords, stats) |
 | `M-up`    | Move selected note up                         |
 | `M-down`  | Move selected note down                       |
@@ -160,11 +169,15 @@ Dashboard keybindings:
 
 ### Listing all tags and keywords
 
-`M-x tiles-list-tags` (or `T` in the dashboard) displays all unique tags with occurrence counts, sorted alphabetically. `M-x tiles-list-keywords` (or `K`) does the same for bold keywords. In both buffers, items that appear in both sets are shown in **bold**. Press `RET` to filter the dashboard by the selected item.
+`M-x tiles-list-tags` (or `T` in the dashboard) displays all unique tags with occurrence counts, sorted alphabetically. `M-x tiles-list-keywords` (or `K`) does the same for bold keywords. In both buffers, items that appear in both sets are shown in **bold**. Press `RET` to filter by the exact item. Selecting `Falcon 9` matches that keyword as a whole. Typing `Falcon 9` in a search still means `Falcon` or `9`.
 
 Sorting: `a` sorts alphabetically (a-z), `o` sorts by occurrence (high to low), `d` toggles ascending/descending.
 
-In either list, press `R` to rename the tag or keyword on the current line across all notes. You'll be prompted for a new name; for keywords every bold occurrence (`*old*`) is replaced, and for tags the entry is updated in every tag line that contains it. Hyphen normalization is respected on the keyword side, so `*Falcon-9*` is found when renaming "Falcon 9". Tag rename also respects `tiles-tag-mode`: in restricted mode the new name must be in the allowed list, and in `required-one-of` mode renaming a required tag away from the required list prompts for confirmation.
+In either list, press `R` to rename the tag or keyword on the current line across all notes. You'll be prompted for a new name; for keywords every bold occurrence (`*old*`) is replaced, and for tags the entry is updated in every tag line that contains it. Before writing any files, TILES checks every matching note. If a buffer has unsaved edits or another Emacs holds a file lock, the rename stops. Save or discard those edits and retry. Open, unmodified notes refresh after the rename.
+
+TILES stages replacements and backups under `.tiles-rename/` in your notes directory. Allow space for both copies of the matching notes. A write failure or `C-g` during the rename triggers a rollback. If Emacs exits halfway through, run `M-x tiles-recover-rename` after restarting. TILES checks file contents before restoring them. If a note has changed since the interruption, TILES keeps its backup and reports the conflict so you can preserve the later edit.
+
+Hyphen normalization is respected on the keyword side, so `*Falcon-9*` is found when renaming "Falcon 9". Tag rename also respects `tiles-tag-mode`: in restricted mode the new name must be in the allowed list, and in `required-one-of` mode renaming a required tag away from the required list prompts for confirmation.
 
 ### Tag exclusion
 
@@ -229,7 +242,7 @@ Press `SPC` from the search view to enter the **stitched view**: all matching no
 
 ### Capturing notes
 
-`C-c m n` opens a capture buffer. Write your paragraph, add a blank line, then your tags. Press `C-c C-c` to save, `C-c C-k` to cancel. While keywords are not mandatory, tags are (by default), so if the user forgets to add tags, it will be asked to do so. The tag line (last line) is displayed in red using the `tiles-tags` face, matching the tag color in the dashboard.
+`C-c m n` opens a capture buffer. If you already have an unfinished capture, it returns to that draft and keeps your place. Write your paragraph, add a blank line, then your tags. Press `C-c C-c` to save or `C-c C-k` to discard the draft. By default, TILES prompts for missing tags when you save. The tag line appears in red using the `tiles-tags` face, matching the dashboard.
 
 Inside the capture buffer, `C-c m t` (`tiles-insert-tag`) inserts a tag at point using minibuffer completion:
 - **Unrestricted mode**: suggests all tags found in existing notes (free input allowed).
@@ -243,7 +256,9 @@ For faster capture, `C-c m q` prompts for content and tags directly in the minib
 
 ### Private paragraphs
 
-Any paragraph in a note that starts with `&&` is treated as private. Private paragraphs are hidden from dashboard previews, stitched views, search panels, and dynamic blocks. They are only visible in two places: when expanding a note with `TAB` in the dashboard, and when editing the file directly.
+Any paragraph in a note that starts with `&&` is treated as private. A blank line separates paragraphs even if it contains spaces or tabs. TILES omits private paragraphs from dashboard previews, keyword indexing, stitched views, search panels, and dynamic blocks. You can read them by expanding a note with `TAB` or opening the file directly.
+
+With TILES loaded, direct Org export also omits private paragraphs from notes in `tiles-directory`, even when the exported region starts inside one. For Org’s asynchronous export, TILES removes private paragraphs and generated lists before Org sends a copy to the child process. The child can run without TILES. The original file and unsaved edits stay intact. Other tools that read the raw file can still see the private text.
 
 This is useful for keeping personal annotations, reminders, or context that you don't want surfacing in exports or shared views. `M-x tiles-attach-doi` adds a DOI's reference to a note this way (see [Adding a reference from a DOI](#adding-a-reference-from-a-doi)).
 
@@ -265,7 +280,7 @@ When formatted preview is on (i.e., `tiles-preview-raw` is nil), notes containin
 
 Focus mode centers the buffer content with approximately 80-character line width (using window margins, similar to olivetti-mode) and adds visual padding at the top. No hyphens or hard wraps — just soft word wrap via `visual-line-mode`. The padding is purely visual and is never saved to the file.
 
-Focus mode is enabled by default when creating new notes. You can also toggle it manually with `M-x tiles-focus-mode` in any capture buffer.
+Focus mode is enabled by default when creating a note or opening one from the dashboard or stitched view. Toggle it in the current buffer with `M-x tiles-focus-mode`.
 
 To disable focus mode by default:
 
@@ -275,18 +290,23 @@ To disable focus mode by default:
 
 ### Similar notes (read-only view)
 
-Open a note read-only with `M-RET` from the dashboard. In a read-only tile buffer:
+Press `RET` on a dashboard row to read the note. Press `e` at any point to start editing in the same window, keeping your cursor position, scroll position and focus mode. To go straight to editing from the dashboard, press `M-RET`.
 
 | Key | Action                                                  |
 |-----|---------------------------------------------------------|
+| `e` | Edit the note in place and hide similar notes            |
 | `m` | Toggle a list of the most similar notes at end of buffer |
-| `q` | Close the read-only buffer                              |
+| `q` | Return to the dashboard                                  |
+
+Once you start editing, `e`, `m` and `q` type normally.
 
 Similarity is scored with TF-IDF over shared content tokens. Tokens that are `*bold*` in the current note (i.e. its keywords) get a `tiles-similar-keyword-weight` boost (default `3.0`), so they dominate ranking — but plain content overlap is enough to surface a match on its own. Common words self-downweight via IDF; no stopword list is needed.
 
-The number of results shown is controlled by `tiles-similar-count` (default `5`). Press `m` again to hide the block. Each result is rendered as its content followed by a blank line; the original note's tag line keeps its red color, the appended candidates do not.
+The number of results shown is controlled by `tiles-similar-count` (default `5`). Press `m` again to hide the block. The results appear below the note as read-only text. Saving or exporting the note leaves them out.
 
 ### Updating a note's timestamp
+
+Press `d` in the dashboard to edit the timestamp. The prompt includes the original seconds. Enter a valid local date and time in `YYYY-MM-DD HH:MM:SS` format. If you omit the seconds, they default to `00`.
 
 While editing a note, `M-x tiles-touch` updates the file's timestamp to the current time and renames the file accordingly. Asks for confirmation before proceeding. Useful for bumping a note to the top of the chronological list after editing.
 
@@ -321,7 +341,7 @@ tiles/
     └── T20260924101500b.warc.gz
 ```
 
-The `warc/` folder mirrors the note folders, and each archive is named after its note with a letter added (`a`, `b`, … `z`, then `aa`, `ab`, …), in the order the links appear. When you add a link to a note later, only the new link is downloaded. Notes changed outside Emacs, for example on another device and brought over by sync, are checked for new links too, a minute after the change; this uses the file watches of `tiles-watch-files`, which start a few seconds after Emacs starts (see `tiles-preload`), or, with `tiles-preload` set to `nil`, once you open the dashboard or search in a session. Pages that could not be downloaded, or that the server answered with an error, are tried again the next time the note is saved; to try them again without changing the note, run `M-x tiles-archive-links` in the note's buffer or on its line in the dashboard (if the note has unsaved changes, it offers to save them first). When a note's date changes (`u`, `d`, `M-x tiles-touch`), its archives are renamed with it; deleting a note keeps its archives.
+The `warc/` folder mirrors the note folders, and each archive is named after its note with a letter added (`a`, `b`, … `z`, then `aa`, `ab`, …), in the order the links appear. When you add a link to a note later, only the new link is downloaded. Notes changed outside Emacs, for example on another device and brought over by sync, are checked for new links too, a minute after the change; this uses the file watches of `tiles-watch-files`, which start a few seconds after Emacs starts (see `tiles-preload`), or, with `tiles-preload` set to `nil`, once you open the dashboard or search in a session. TILES rejects incomplete HTTP headers, short bodies with a declared length and unfinished chunked responses. Failed downloads and server errors are tried again the next time the note is saved; to try them again without changing the note, run `M-x tiles-archive-links` in the note's buffer or on its line in the dashboard (if the note has unsaved changes, it offers to save them first). When a note's date changes (`u`, `d`, `M-x tiles-touch`), its archives are renamed with it; deleting a note keeps its archives.
 
 Only links to web pages count: local links such as `[[/r/rachete]]` are left alone, and so are links to the hosts in `tiles-archive-exclude-hosts` and their subdomains, e.g. `(setq tiles-archive-exclude-hosts '("example.com"))`. Links in `&&` private paragraphs are archived too.
 
@@ -385,7 +405,7 @@ An archive that holds a single page, as those of your notes do, opens on that pa
 | `S`   | `tabulated-list-sort`          | Sort by the column at point                                    |
 | `g`   | `revert-buffer`                | Read the file again                                            |
 
-**Capturing a page by hand.** `M-x tiles-warc-capture` saves any web page in a new archive and shows it. It offers the URL in the clipboard, so copying a URL and pressing `RET` is enough. The archive goes in `tiles-warc-capture-directory` (the current directory when `nil`), named after the host and the time, such as `en.wikipedia.org-20260923-224650.warc.gz`; with `C-u`, it asks for the archive, and choosing an existing one adds the page to it. Pages are fetched by Emacs itself, without cookies, logins or JavaScript, and saved exactly as received, with the redirects that led to them, but without their images, styles and scripts. This works whether archiving is on or not.
+**Capturing a page by hand.** `M-x tiles-warc-capture` saves any web page in a new archive and shows it. It offers the URL in the clipboard, so copying a URL and pressing `RET` is enough. The archive goes in `tiles-warc-capture-directory` (the current directory when `nil`), named after the host and the time, such as `en.wikipedia.org-20260923-224650.warc.gz`; with `C-u`, it asks for the archive, and choosing an existing one adds the page to it. When appending, TILES first writes a temporary copy of the archive with the new page. This needs space for the complete updated archive and protects the original if the write fails. Pages are fetched by Emacs itself, without cookies, logins or JavaScript, and saved exactly as received, with the redirects that led to them, but without their images, styles and scripts. This works whether archiving is on or not.
 
 **Options** (`M-x customize-group RET tiles-warc`): `tiles-warc-readable`, `tiles-warc-default-view`, `tiles-warc-record-types`, `tiles-warc-follow-live-links`, `tiles-warc-capture-directory`, `tiles-warc-capture-compress` (`.warc.gz`, the default, or plain `.warc` files, for link archiving too), `tiles-warc-capture-timeout` (seconds to wait for a server that stopped sending data, 30) and `tiles-warc-capture-user-agent`.
 
@@ -417,13 +437,15 @@ FILE: pad-39A.jpg
 
 `RET` (or a click) on a file opens it as an Org file link would: images and text in Emacs, PDFs and other files in the application your system has for them (see `org-file-apps`). In the dashboard, `TAB` shows how many files a note has on its stats line.
 
-Attachments follow their note: when its date changes (`u`, `d`, `M-x tiles-touch`), its folder is renamed and moved with it. Deleting a note (`D`) deletes its attached files too, so that no file is left without its note; the confirmation says how many there are, and they go to the trash when `delete-by-moving-to-trash` is set.
+Attachments follow their note: when its date changes (`u`, `d`, `M-x tiles-touch`), its folder is renamed and moved with it. If a move fails, TILES tries to return the note, archives and attachments to their original paths and reports any paths it could not restore. Deleting a note (`D`) deletes its attached files too, so that no file is left without its note; the confirmation says how many there are, and they go to the trash when `delete-by-moving-to-trash` is set.
 
 To keep a web page with a note without linking to it, see `tiles-attach-url` in [Archiving linked pages](#archiving-linked-pages-optional).
 
 ### Adding a reference from a DOI
 
-`M-x tiles-attach-doi`, in a note's buffer or on a note in the dashboard, asks for a DOI (offering the one in the region, the clipboard or the kill ring) and adds its reference to the note, as a [private paragraph](#private-paragraphs): a `doi:` line, and the reference on the next line. In the note's buffer, the paragraph goes at point, with a blank line before and after it (with point in the middle of a paragraph, that splits it), and point ends up after it; from the dashboard, or with point on the tag line or below it, the paragraph goes at the end of the note's text, just before the tag line:
+`M-x tiles-attach-doi` asks for a DOI, offering the one in the region, the clipboard or the kill ring. It adds a [private paragraph](#private-paragraphs) with a `doi:` line followed by the reference.
+
+In the note's buffer, TILES inserts the reference at point, splitting a public paragraph if necessary. Inside a private paragraph, it puts the reference after the entire paragraph so the remaining text stays private. Point ends up after the reference. From the dashboard, or with point on the tag line or below it, TILES adds the reference just before the tag line.
 
 ```
 Quantum sensors measured temperature inside a
@@ -481,15 +503,37 @@ With `(setq tiles-dblock-html-anchor t)`, `tiles-files` puts an HTML anchor befo
 
 ## Performance
 
-TILES uses an in-memory cache that stores parsed note data keyed by filepath. Files are only re-read from disk when their modification time changes. The cache is persisted to `tiles-cache-file` (default: `~/.emacs.d/tiles-cache.el`) between sessions, so warmup is a one-time cost; entries are still revalidated against file mtime on access, so a stale cache file is always safe. It is loaded before the first note is read, and saved when Emacs exits and after half a minute of idle time once something changed, so a crash loses little; it is written whole under a temporary name and then renamed, so the file is never left half-written. Set `tiles-cache-file` to `nil` to disable persistence.
+TILES keeps parsed notes in memory and checks modification times before reusing them. It loads the persistent cache from `tiles-cache-file` (default `~/.emacs.d/tiles-cache.el`) before reading the first note. It saves changes after 30 seconds of idle time and when Emacs exits. Set `tiles-cache-file` to `nil` to disable persistence.
 
-A few seconds after Emacs starts (`tiles-preload`, default 5 seconds of idle time), TILES reads the notes in the background: it loads the saved cache, reads the notes that are new or changed since, builds the indices, starts the file watches, and prepares the words that similar notes (`m`) compare. It works in slices of about 50 ms, only while Emacs is idle, and stops as soon as you type, so the first dashboard, search or tag list of a session finds everything ready. For a few thousand notes it is about a second of work, spread over idle moments, and the prepared words take a few MB of memory. Set `tiles-preload` to `nil` to read the notes only when a command first needs them.
+TILES verifies a checksum before using the disk cache and rebuilds damaged or older caches from the notes. Rendered previews stay in memory and can be reused across dashboard refreshes and window sizes. Editing a note invalidates its preview.
 
-A reverse index (tag → files, keyword → files) is populated alongside the parsed-note cache, so tag/keyword search, dashboard filtering, and the tag/keyword lists run in O(matching files) rather than O(all files).
+When several Emacs sessions share the cache, each writer takes a short lock and checks whether the cache file has changed. If the file is unchanged, TILES reuses the last validated entries in memory. Otherwise it reads and verifies the file again. In both cases, TILES checks the notes’ modification times, merges entries that still match the notes on disk and replaces the cache atomically. If the lock stays busy, TILES retries on idle while Emacs is running.
 
-When `tiles-watch-files` is non-nil (default), TILES uses Emacs' built-in `file-notify` to watch `tiles-directory` for external changes (another Emacs instance, mobile sync, `git pull`, etc.) and invalidates affected cache and index entries automatically.
+By default, after five idle seconds (`tiles-preload`), TILES loads the cache, reads new and changed notes, builds the indices, starts file watches and prepares the words used to find similar notes (`m`). It works in slices of about 50 ms and pauses when you type. Set `tiles-preload` to `nil` to read notes on demand.
+
+The following times are medians of five runs on macOS with byte-compiled TILES, Emacs 31.1.50 and Org 9.8.7. Each synthetic note had emphasis, code, a link and a footnote.
+
+| Operation | 3,000 notes | 10,000 notes |
+|---|---:|---:|
+| Build the index from files | 215 ms | 792 ms |
+| Load and validate the saved index | 75 ms | 258 ms |
+| Save when the cache file is unchanged | 54 ms | 186 ms |
+| Save with a full cache reread | 82 ms | 315 ms |
+| Parse inline markup across all notes | 402 ms | 1,403 ms |
+| Prepare words for similarity searches | 502 ms | 1,725 ms |
+| Refresh the dashboard with 50 rows | 30 ms | 47 ms |
+| Keyword lookup with macOS file checks | 13 ms | 47 ms |
+| Keyword lookup with watches off | 0.05 ms | 0.06 ms |
+
+The benchmark forces a write in both save tests. The full reread simulates the work needed after another Emacs session replaces the cache.
+
+A reverse index maps each tag and keyword to its notes. Captures, edits saved in Emacs and date changes update it immediately, even when file watching is disabled.
+
+When `tiles-watch-files` is non-nil (default), TILES uses Emacs' built-in `file-notify` to watch `tiles-directory` for external changes (another Emacs instance, mobile sync, `git pull`, etc.) and refreshes affected cache and index entries automatically. On systems such as macOS where directory watches can miss in-place edits, and if a watch cannot be installed, indexed searches also check file modification times. Only changed notes need to be parsed again.
 
 Use `M-x tiles-rescan` (or `G` in the dashboard) to re-read every note, rebuild the indices, and re-install the file watches, e.g. after moving many notes around outside Emacs. Use `M-x tiles-clear-cache` to drop everything including the persistent cache file; the next access then reloads from scratch.
+
+To benchmark on your machine, run `make compile` and then `emacs -Q --batch -L . -l scripts/tiles-benchmark.el`. It creates 3,000 temporary notes by default. For the larger run use `TILES_BENCHMARK_NOTES=10000 emacs -Q --batch -L . -l scripts/tiles-benchmark.el`. The benchmark also measures the cost of archive checks with archiving turned off.
 
 ### Subfolders
 
@@ -504,11 +548,11 @@ All settings are available via `M-x customize-group RET tiles`.
 | Variable               | Description                              | Default              |
 |------------------------|------------------------------------------|----------------------|
 | `tiles-directory`      | Root directory for notes (recursive)     | `~/notes/tiles/`     |
-| `tiles-preview-length` | Max characters for inline preview        | `105`                |
+| `tiles-preview-length` | Max display columns for inline preview        | `105`                |
 | `tiles-line-padding`   | Extra padding beyond preview and tags    | `22`                 |
 | `tiles-preview-raw`    | Strip all org formatting from previews   | `t`                  |
 | `tiles-dashboard-limit`| Max notes per page (`nil` = unlimited)   | `50`                 |
-| `tiles-focus-default`  | Enable focus mode for new notes          | `t`                  |
+| `tiles-focus-default`  | Enable focus for captures and notes opened from the dashboard or stitched view | `t` |
 | `tiles-fancy-separators` | Use Unicode box-drawing separators (═/─) | `t`                |
 | `tiles-year-subfolders`| Subfolder for new notes: `t` = `YYYY/`, or a format like `"%Y/%m"` | `nil` |
 | `tiles-cache-file`     | Path for the persistent cache (`nil` to disable) | `~/.emacs.d/tiles-cache.el` |
@@ -531,7 +575,7 @@ All settings are available via `M-x customize-group RET tiles`.
 
 **`'unrestricted`** (default) — tags work as described throughout this document: any string is accepted, search and filter are fully available.
 
-**`'inhibit`** — tags are completely disabled. Capture (both buffer and quick) does not prompt for tags; notes are saved with an internal placeholder. Tag-based search (`C-c m t`), dashboard tag filter (`t`), tag exclusion (`F`), and tag listing (`T`) are all disabled and will show an error if invoked. Tags are not displayed in the dashboard, and the second keybinding help line is simplified to omit tag-related keys.
+**`'inhibit`** — tags are completely disabled. Capture (both buffer and quick) does not prompt for tags; notes are saved with an internal placeholder. Tag-based search (`C-c m t`), dashboard tag filter (`t`), tag exclusion (`F`), and tag listing (`T`) are all disabled and will show an error if invoked. Tags are not displayed in the dashboard, and the dashboard help omits tag-related keys.
 
 **A list of strings** — only those tags are accepted. Tag prompts use `completing-read` with the list as candidates and `require-match` enforced, so any completion framework (Vertico, Ivy, Helm, etc.) will show the candidates automatically. The first element of the list is used as the default when the user provides no input. Tags entered manually in the capture buffer are validated against the list at save time, and the save is rejected if any tag is not in the list. Dashboard tag filter (`t`), exclusion (`F`), and search (`C-c m t`) also use completion-based prompts restricted to the allowed list.
 
@@ -588,15 +632,15 @@ Example configuration:
 
 All faces can be customized via `M-x customize-face` or in your config:
 
-| Face                     | Description                          | Default       |
-|--------------------------|--------------------------------------|---------------|
-| `tiles-timestamp-today`  | Today's timestamps                   | `#228b22`     |
-| `tiles-timestamp-recent` | Recent timestamps (< 2 weeks)        | `#3a5a2a`     |
-| `tiles-timestamp-old`    | Older timestamps (> 2 weeks)         | `#999999`     |
-| `tiles-tags`             | Tag display                          | `#a00000`     |
-| `tiles-keywords`         | Keyword display in expanded view     | `#006600`     |
-| `tiles-notes-hl-line`    | Selection highlight                  | `#FFC700`     |
-| `tiles-notes-expanded`   | Background of expanded lines         | `#FFF8DC`     |
+| Face | Description | Light | Dark |
+|------|-------------|-------|------|
+| `tiles-timestamp-today` | Today's timestamps | `#228b22` | `#7EE49B` |
+| `tiles-timestamp-recent` | Recent timestamps (< 2 weeks) | `#3a5a2a` | `#A6CB93` |
+| `tiles-timestamp-old` | Older timestamps | `#999999` | `#ADB3BC` |
+| `tiles-tags` | Tags | `#a00000` | `#FFAB9C` |
+| `tiles-keywords` | Keywords in expanded view | `#006600` | `#97D5AD` |
+| `tiles-notes-hl-line` | Selection | `#FFC700` | `#544208` |
+| `tiles-notes-expanded` | Expanded rows | `#FFF8DC` | `#2E3039` |
 
 Example:
 
@@ -607,10 +651,22 @@ Example:
 
 ## Changelog
 
+### 0.8
+
+- **Dashboard keys changed.** `RET` opens a note read-only. Press `e` to edit at the current position, `m` to toggle similar notes or `q` to return. `M-RET` opens the note for editing immediately. `SPC` still opens an editable preview.
+- **Dashboard and capture.** Press `?` for all shortcuts. Rows fit the window and keep their selection and expanded details when resized. Hovering over notes no longer displays their text in a tooltip or the echo area. Starting a new capture resumes an unfinished draft.
+- **Search and privacy.** Picking a tag or keyword from a list matches the exact item. Private `&&` paragraphs stay out of keyword searches and, with TILES loaded, direct and asynchronous Org exports. Org's dynamic block menu can insert both TILES block types.
+- **Safer renames.** Bulk tag and keyword renames stop before writing if a matching note has unsaved edits or is locked. Use `M-x tiles-recover-rename` after an interrupted bulk rename. If moving attachments or archives fails during a date change, TILES rolls back completed moves.
+- **Performance and reliability.** The persistent cache detects corruption and merges changes from concurrent Emacs sessions. TILES reuses rendered previews, checks for missed file changes and avoids accumulating idle timers while parsing Org markup. Web archiving rejects incomplete downloads and protects existing archives against partial writes.
+
+**Upgrading from 0.7** — Restart Emacs after updating to pick up the new keymaps. TILES rebuilds the older cache automatically on first use. Your note files need no conversion.
+
+### Earlier releases
+
 - **0.7** — Attached files: `M-x tiles-attach` (`a` in the dashboard) copies a file (a PDF, an image, anything) into the note's own folder in `attach/`, next to the notes; the files are listed below the note's tag line and open with `RET`, follow the note when its date changes, and are deleted with it. The note file itself is never changed. See [Attaching files](#attaching-files). References from DOIs: `M-x tiles-attach-doi` asks doi.org for a DOI's reference (APA style) and adds it to the note as a private `&&` paragraph, under a `doi:` line. See [Adding a reference from a DOI](#adding-a-reference-from-a-doi). With archiving on, `M-x tiles-attach-url` archives a web page with a note without linking to it, and `M-x tiles-archive-links` tries a note's links that could not be archived again, without editing the note. The lines listed below a note now say what they are (`URL:`, `FILE:`). New option `tiles-preload` (default 5): a few idle seconds after Emacs starts, the notes are read in the background, in short slices that stop as soon as you type, so the first dashboard, search or tag list finds everything ready; the file watches start then too, so with archiving on, notes changed by sync are archived in every session. See [Performance](#performance). Fix: the saved cache (`tiles-cache-file`) no longer loses most of its notes after a session that only opened the dashboard; it is loaded before any note is read, saved after half a minute of idle time as well as on exit, and written under a temporary name, then renamed.
 - **0.6** — Optional archiving of linked web pages: with `(setq tiles-archive-urls t)`, saving a note downloads the `http`/`https` pages it links to into WARC files in `warc/`, next to the notes, and lists them below the note's tag line; `RET` on one opens it in a built-in viewer (Org or EWW view, main-content reading mode, record list). It is off by default, and while it is off nothing changes. `tiles-archive-exclude-hosts` and `tiles-archive-exclude-file-types` leave out sites and kinds of files, `M-x tiles-warc-capture` saves any page by hand, and `scripts/tiles-archive-existing.el` archives the notes you already have. See [Archiving linked pages](#archiving-linked-pages-optional). The WARC code, formerly the separate warcel package, is part of `tiles.el`, so TILES is still a single file; **it now requires Emacs 29.1**. `tiles-year-subfolders` accepts a `format-time-string` template such as `"%Y/%m"` (`YYYY/MM/`), and changing a note's date moves it to the matching subfolder. `M-x tiles-rescan` (`G` in the dashboard) re-reads every note and rebuilds the indices. `W` in the dashboard copies a note as plain text. `required-one-of` tag mode accepts patterns, `(regexp RE)`. The `tiles-files` dynamic block takes `:link-from-btag`. Fixes: dashboard columns line up by display width, so wide characters (e.g. CJK) no longer break the alignment; focus-mode margins take the frame's background instead of showing as gray bars with some themes.
 - **0.5.2** — Keyword search now supports AND (`/`) and NOT (`!`) alongside the existing space-as-OR (`emacs/!lisp` = `emacs` AND NOT `lisp`). Tag rename: `R` in the tag list renames a tag across every note's tag line, parallel to keyword rename. New dashboard key `w` copies the selected note (private `&&` paragraphs stripped) to the kill ring. The HTML anchor that `tiles-files` dynamic blocks used to emit unconditionally is now opt-in via `tiles-dblock-html-anchor`, with per-tag suppression via `tiles-dblock-no-anchor-tags`. Polish: `g` refresh in the dashboard preserves the previously selected note's position; `tiles--strip-org-markup` also handles underline/strikethrough/code/verbatim; touch logic deduplicated; `tiles-stitched-prev` early-breaks; `tiles-clear-cache` also resets the persistent-cache load flag.
-- **0.5.1** — Similar notes: press `m` in a read-only tile buffer (`M-RET` from the dashboard) to list the top `tiles-similar-count` notes most similar to it. Scoring is TF-IDF over shared content tokens, with bold `*keywords*` boosted by `tiles-similar-keyword-weight`. `q` closes the read-only buffer.
+- **0.5.1** — Similar notes: press `m` in a read-only tile buffer to list the top `tiles-similar-count` notes most similar to it. Scoring is TF-IDF over shared content tokens, with bold `*keywords*` boosted by `tiles-similar-keyword-weight`. `q` closes the read-only view.
 - **0.5** — Persistent on-disk cache (`tiles-cache-file`, mtime-validated, disable by setting to `nil`) so warmup is a one-time cost across sessions. Reverse index (tag → files, keyword → files) speeds up tag/keyword search, dashboard filter, and the tag/keyword lists from O(all files) to O(matching files). `file-notify` watches (`tiles-watch-files`, default `t`) catch external edits (other Emacs instances, mobile sync, `git pull`). New `tiles-year-subfolders` option to save new notes in a `YYYY/` subfolder (loading remains recursive, so existing notes in any layout are still found). Focus-mode fixes: cursor positioning now uses the header line for top padding (no more stray padding lines saved to file), and the focus-mode overlay no longer duplicates when revisiting a note.
 - **0.4** — MELPA-compliance pass: removed load-time `global-set-key` (bindings now applied via a keymap), addressed `package-lint`, `checkdoc`, and byte-compile warnings. New `tiles-insert-tag` command (`C-c m t` inside a capture buffer) inserts a tag at point using completion driven by `tiles-tag-mode`. New `required-one-of` tag mode (`(required-one-of TAG...)`): any tags are accepted, but at least one from the list must be present. Fix: focus mode no longer leaves stale state on save.
 - **0.3.5** — Tag mode control via `tiles-tag-mode`: `'unrestricted` (default), `'inhibit` (tags disabled, tag search/filter suppressed), a list of allowed tag strings (completion-based prompts, first element is the default), or `(required-one-of TAG...)` (any tags accepted, but at least one from the list must be present). Fix: deleting the last note now correctly refreshes the dashboard to an empty state instead of leaving the deleted note visible.
