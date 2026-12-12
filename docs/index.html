@@ -297,6 +297,28 @@ h3 { font: 600 .78rem/1.4 var(--mono); letter-spacing: .14em; text-transform: up
 .chip.new { background: var(--sel); }
 .chip.opt { background: var(--white); }
 
+/* Release history */
+.releases { border-top: 3px double var(--ink); }
+.releases details { border-bottom: 1px solid var(--rule); }
+.releases summary {
+  display: grid; grid-template-columns: 5.5ch minmax(0, 1fr) auto 1rem;
+  align-items: center; gap: .3rem 1rem; padding: 1rem;
+  font: 500 .9rem/1.5 var(--mono); cursor: pointer; list-style: none;
+}
+.releases summary::-webkit-details-marker { display: none; }
+.releases summary::after {
+  content: ""; justify-self: center; width: .55rem; height: .55rem;
+  border-right: 2px solid; border-bottom: 2px solid; transform: rotate(45deg);
+}
+.releases summary b { color: var(--tag); }
+.releases time { color: var(--ink-3); font-size: .79rem; }
+.releases summary:hover { background: var(--expand); }
+.releases details[open] summary { background: var(--sel); margin-bottom: 1.3rem; }
+.releases details[open] summary::after { transform: rotate(225deg); }
+.releases details[open] summary :is(b, time) { color: inherit; }
+.releases p { padding: 0 1rem; }
+.releases code { white-space: normal; overflow-wrap: anywhere; }
+
 /* pills of things left out */
 .nots { display: flex; flex-wrap: wrap; gap: .55rem; list-style: none; padding: 0; margin: 2rem 0 0; }
 .nots li { font: .78rem/1 var(--mono); padding: .55rem .75rem; border: 1px solid var(--ink); background: var(--white); }
@@ -442,6 +464,9 @@ footer { border-top: 3px double var(--ink); padding: 2.4rem 0 3rem; font: .76rem
   .stats { grid-template-columns: 1fr; }
   .stats > div + div { border-left: 0; border-top: 1px solid var(--rule); }
   .keys > div { grid-template-columns: 5.8rem 1fr; }
+  .releases summary { grid-template-columns: 1fr auto 1rem; gap: .3rem .6rem; padding: .8rem; }
+  .releases summary span { grid-area: 2 / 1 / 3 / -1; }
+  .releases p { padding: 0 .25rem; }
 }
 @media print {
   .js .tile .body, .js .tile .rail { opacity: 1 !important; transform: none !important; }
@@ -476,7 +501,7 @@ footer { border-top: 3px double var(--ink); padding: 2.4rem 0 3rem; font: .76rem
           <a class="btn" href="#install">Install</a>
           <a class="btn" href="https://github.com/ctanas/tiles">GitHub ↗</a>
         </div>
-        <p class="facts"><span>v0.8</span><span>one file</span><span>no dependencies</span><span>GPL-3.0-or-later</span></p>
+        <p class="facts"><span><a href="#changelog">v0.8 changelog</a></span><span>one file</span><span>no dependencies</span><span>GPL-3.0-or-later</span></p>
       </div>
     </div>
   </div>
@@ -487,10 +512,10 @@ footer { border-top: 3px double var(--ink); padding: 2.4rem 0 3rem; font: .76rem
   <p class="dash-hint">This page, as a TILES dashboard: click a line, or use <kbd>n</kbd> <kbd>p</kbd> and <kbd>RET</kbd>.</p>
   <nav class="emacs" id="contents" aria-label="Contents">
     <div class="buf">
-      <p class="dash-title"><b><span class="ast">*</span>T<span class="ast">*</span>agged <span class="ast">*</span>I<span class="ast">*</span>nstant <span class="ast">*</span>L<span class="ast">*</span>ightweight <span class="ast">*</span>E<span class="ast">*</span>macs <span class="ast">*</span>S<span class="ast">*</span>nippets</b> (TILES), v0.8 | 12 notes | loaded in <span id="loadtime">0.000s</span></p>
+      <p class="dash-title"><b><span class="ast">*</span>T<span class="ast">*</span>agged <span class="ast">*</span>I<span class="ast">*</span>nstant <span class="ast">*</span>L<span class="ast">*</span>ightweight <span class="ast">*</span>E<span class="ast">*</span>macs <span class="ast">*</span>S<span class="ast">*</span>nippets</b> (TILES), v0.8 | 13 notes | loaded in <span id="loadtime">0.000s</span></p>
       <hr class="dbl">
       <p class="dash-keys">[n] next, [p] previous, [RET] open, [g] back here from anywhere on the page</p>
-      <p class="dash-status"><span id="moon"></span><span id="moon-sep"></span>showing 12/12, sorted by hand (M-up/M-down)</p>
+      <p class="dash-status"><span id="moon"></span><span id="moon-sep"></span>showing 13/13, sorted by hand (M-up/M-down)</p>
       <hr class="sgl">
       <ol class="lines">
         <li style="--i:0"><a class="line sel" href="#idea" data-echo="01 · Notes are paragraphs, not documents"><time class="ts" datetime="2026-02-07T10:37:00">2026-02-07 10:37</time><span class="pv">Notes are paragraphs, not documents: you never decide where a thought belongs before you can write it down.</span><span class="tg">idea/why</span></a></li>
@@ -505,6 +530,7 @@ footer { border-top: 3px double var(--ink); padding: 2.4rem 0 3rem; font: .76rem
         <li style="--i:9"><a class="line" href="#dblocks" data-echo="10 · Notes inside other documents: Org dynamic blocks"><time class="ts" datetime="2026-02-07T10:37:31">2026-02-07 10:37</time><span class="pv">Two Org dynamic blocks put lists of notes, or the notes themselves, into any Org document you export.</span><span class="tg">org/dblocks</span></a></li>
         <li style="--i:10"><a class="line" href="#speed" data-echo="11 · Fast with thousands of notes"><time class="ts" datetime="2026-12-02T17:09:00">2026-12-02 17:09</time><span class="pv">A saved cache, a reverse index and file watches; thousands of notes, read in the background at startup.</span><span class="tg">cache/index</span></a></li>
         <li style="--i:11"><a class="line" href="#install" data-echo="12 · Install"><time class="ts" datetime="2026-12-07T13:24:00">2026-12-07 13:24</time><span class="pv">On MELPA. A single file, with no dependencies beyond Emacs 29.1 and the Org that comes with it.</span><span class="tg">install/v0.8</span></a></li>
+        <li style="--i:12"><a class="line" href="#changelog" data-echo="13 · Changelog"><time class="ts" datetime="2026-12-12T11:12:17">2026-12-12 11:12</time><span class="pv">Changelog. New dashboard keys, safer renames and private Org exports in 0.8.</span><span class="tg">changelog</span></a></li>
       </ol>
     </div>
     <div class="modeline" aria-hidden="true"><span>U:%*-</span><b>*Tiles Notes*</b><span>Top</span><span id="ml-line">L7</span><span>(Tiles-Notes)</span></div>
@@ -813,8 +839,85 @@ FILE: pad-39A.jpg</span></pre>
       <tr><td><kbd>C-c m t</kbd></td><td>tiles-tag-search</td><td>search by tags</td></tr>
       <tr><td><kbd>C-c m k</kbd></td><td>tiles-keyword-search</td><td>search by keywords</td></tr>
     </table>
-    <p style="margin-top:1.6rem">Upgrading from 0.7? Restart Emacs to pick up the new shortcuts. See the <a href="https://github.com/ctanas/tiles#changelog">0.8 changelog</a> for details. Find all settings in <code>M-x customize-group RET tiles</code>.</p>
+    <p style="margin-top:1.6rem">Upgrading from 0.7? Restart Emacs to pick up the new shortcuts. See the <a href="#changelog">0.8 changelog</a> for details. Find all settings in <code>M-x customize-group RET tiles</code>.</p>
     <div class="tagline"><span class="tg">install/v0.8</span><a class="back" href="#contents">↑ dashboard</a></div>
+  </div>
+</section>
+
+<!-- 13 ─────────────────────────────────────────────────────────────── -->
+<section class="wrap tile" id="changelog">
+  <div class="rail"><span class="no">13</span><span class="fname">T20261212111217.org</span><time class="ts" datetime="2026-12-12T11:12:17">2026-12-12 11:12</time></div>
+  <div class="body">
+    <h2>Changelog</h2>
+    <div class="releases">
+      <details open>
+        <summary><b>0.8</b><span>Read first, edit in place</span><time datetime="2026-12-12">12 Dec 2026</time></summary>
+        <p><strong>The dashboard keys have changed.</strong> Press <kbd>RET</kbd> to read a note, then <kbd>e</kbd> to edit at the same position. Press <kbd>m</kbd> to toggle similar notes or <kbd>q</kbd> to return. <kbd>M-RET</kbd> opens the editor directly. <kbd>SPC</kbd> still opens an editable preview.</p>
+        <p><strong>Dashboard and capture.</strong> Press <kbd>?</kbd> for all shortcuts. Resizing keeps your selection and expanded rows. Hovering over notes no longer shows their text in tooltips or the echo area. Starting a capture resumes an unfinished draft.</p>
+        <p><strong>Search and privacy.</strong> Selecting a tag or keyword matches the exact item. Private <code>&amp;&amp;</code> paragraphs stay out of keyword searches and, with TILES loaded, both direct and asynchronous <a href="#private">Org exports</a>. Org’s insertion menu now offers both TILES dynamic blocks.</p>
+        <p><strong>Safer renames.</strong> Bulk renames stop before writing if a matching note is locked or has unsaved edits. Run <code>M-x tiles-recover-rename</code> after an interrupted rename. If moving attachments or archives fails during a date change, TILES rolls back completed moves.</p>
+        <p><strong>Performance and reliability.</strong> Emacs sessions can share a <a href="#speed">cache</a> that detects corruption and merges changes. TILES reuses previews, checks for missed changes and avoids accumulating idle timers while parsing Org markup. Web archiving rejects incomplete downloads and protects existing archives against partial writes.</p>
+        <p><strong>Upgrading from 0.7?</strong> Restart Emacs to activate the new shortcuts. TILES rebuilds the old cache automatically. Your note files need no conversion.</p>
+      </details>
+      <details>
+        <summary><b>0.7</b><span>Attachments, DOI references and background loading</span><time datetime="2026-12-07">7 Dec 2026</time></summary>
+        <p>Press <kbd>a</kbd> to <a href="#attach">attach a file</a>. Attachments follow the note when you change its date and go with it when you delete it. <code>tiles-attach-doi</code> adds a citation as a private paragraph.</p>
+        <p>With archiving enabled, <code>tiles-attach-url</code> saves a page without inserting a link and <code>tiles-archive-links</code> retries missing pages. The lists below the note distinguish <code>URL:</code> from <code>FILE:</code>.</p>
+        <p>After five idle seconds, <code>tiles-preload</code> starts reading notes in short intervals and starts file watches. The cache keeps entries beyond the first dashboard page and saves atomically after 30 idle seconds and on exit.</p>
+      </details>
+      <details>
+        <summary><b>0.6</b><span>Optional web archives and dated folders</span><time datetime="2026-11-25">25 Nov 2026</time></summary>
+        <p>TILES gained a built-in <a href="#archive">WARC viewer and recorder</a>. Enable <code>tiles-archive-urls</code> to save linked pages in the background. You can exclude hosts and file types, capture a URL by hand or archive links in existing notes. This release requires Emacs 29.1 or later.</p>
+        <p><code>tiles-year-subfolders</code> accepts date formats such as <code>%Y/%m</code>. Changing a note’s date moves it to the matching folder. Press <kbd>G</kbd> to rescan notes or <kbd>W</kbd> to copy plain text.</p>
+        <p>Required tags gained regular expressions and <code>tiles-files</code> gained <code>:link-from-btag</code>. Dashboard columns align wide characters correctly, and focus margins match the frame background.</p>
+      </details>
+      <details>
+        <summary><b>0.5.2</b><span>Keyword filters, tag renaming and copying</span><time datetime="2026-06-03">3 Jun 2026</time></summary>
+        <p>Combine keyword terms with <code>/</code> and exclude one with <code>!</code>, as in <code>emacs/!lisp</code>. Press <kbd>R</kbd> in the tag list to rename a tag or <kbd>w</kbd> in the dashboard to copy a note without private paragraphs.</p>
+        <p>HTML anchors in <code>tiles-files</code> became optional, with per-tag exclusions. Refresh keeps the selected note. This release also improved markup removal, stitched navigation and cache clearing.</p>
+      </details>
+      <details>
+        <summary><b>0.5.1</b><span>Similar notes</span><time datetime="2026-06-02">2 Jun 2026</time></summary>
+        <p>Press <kbd>m</kbd> in a read-only note to show or hide <a href="#similar">similar notes</a>. TILES ranks them by shared words, giving extra weight to bold keywords. Press <kbd>q</kbd> to leave the view.</p>
+      </details>
+      <details>
+        <summary><b>0.5</b><span>Persistent cache and file watches</span><time datetime="2026-06-01">1 Jun 2026</time></summary>
+        <p>A saved cache, reverse indices for tags and keywords, and file watches speed up searches and pick up external edits. New notes can go into yearly folders. Focus mode keeps its top padding out of saved files and avoids duplicate overlays.</p>
+      </details>
+      <details>
+        <summary><b>0.4</b><span>Package setup and tag completion</span><time datetime="2026-04-12">12 Apr 2026</time></summary>
+        <p>TILES stopped assigning a global shortcut at load time. Bind <code>tiles-command-map</code> to your preferred prefix. Capture buffers gained <code>tiles-insert-tag</code> with completion and support for requiring at least one tag from a list. Saving clears the capture’s focus settings.</p>
+      </details>
+      <details>
+        <summary><b>0.3.5</b><span>Configurable tag rules</span><time datetime="2026-03-10">10 Mar 2026</time></summary>
+        <p><code>tiles-tag-mode</code> lets you allow any tag, disable tags, limit them to a list or require a match from that list. Deleting the last note now clears the dashboard.</p>
+      </details>
+      <details>
+        <summary><b>0.3.4</b><span>Rename keywords across notes</span><time datetime="2026-02-11">11 Feb 2026</time></summary>
+        <p>Press <kbd>R</kbd> in the keyword list to rename the selected keyword in every matching note.</p>
+      </details>
+      <details>
+        <summary><b>0.3.3</b><span>Dashboard separators and tag highlighting</span><time datetime="2026-02-10">10 Feb 2026</time></summary>
+        <p>The dashboard gained Unicode separators with an ASCII option. Tag lines appear in red while editing. Opening a note from a stitched view enables focus mode.</p>
+      </details>
+      <details>
+        <summary><b>0.3.2</b><span>Focus mode and sortable lists</span><time datetime="2026-02-09">9 Feb 2026</time></summary>
+        <p>Focus mode centers the text. Press <kbd>F</kbd> to exclude tags, <kbd>T</kbd> or <kbd>K</kbd> to browse sortable lists, and <kbd>u</kbd> to update a timestamp. Keyword searches treat hyphens as spaces. TILES asks before stitching an unfiltered dashboard.</p>
+      </details>
+      <details>
+        <summary><b>0.3.1</b><span>Private note indicator and browsing lists</span><time datetime="2026-02-09">9 Feb 2026</time></summary>
+        <p>A red <span class="tg mono">&amp;</span> marks notes with private paragraphs in formatted previews. Tag and keyword lists highlight terms that appear in both.</p>
+      </details>
+      <details>
+        <summary><b>0.3</b><span>Private paragraphs</span><time datetime="2026-02-09">9 Feb 2026</time></summary>
+        <p>Start a paragraph with <code>&amp;&amp;</code> to hide it from previews, stitched views, search panels and dynamic blocks. Open the note or press <kbd>TAB</kbd> to read it.</p>
+      </details>
+      <details>
+        <summary><b>0.2</b><span>First public release</span><time datetime="2026-02">Feb 2026</time></summary>
+        <p>TILES introduced quick notes stored as individual Org files, organized with tags and bold keywords.</p>
+      </details>
+    </div>
+    <div class="tagline"><span class="tg">changelog</span><a class="back" href="#contents">↑ dashboard</a></div>
   </div>
 </section>
 
@@ -913,7 +1016,7 @@ FILE: pad-39A.jpg</span></pre>
       if (!dashInView) { e.preventDefault(); dash.scrollIntoView({ block: 'center' }); select(sel, true); }
       return;
     }
-    if (!dashInView && !dash.contains(t)) return;
+    if (t.closest('summary') || (!dashInView && !dash.contains(t))) return;
     if (e.key === 'n' || e.key === 'j' || (e.key === 'ArrowDown' && dash.contains(t))) { e.preventDefault(); select(sel + 1, true); }
     else if (e.key === 'p' || e.key === 'k' || (e.key === 'ArrowUp' && dash.contains(t))) { e.preventDefault(); select(sel - 1, true); }
     else if (e.key === 'Enter' && !t.closest('a')) { e.preventDefault(); lines[sel].click(); }
